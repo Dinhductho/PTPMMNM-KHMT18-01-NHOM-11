@@ -25,7 +25,7 @@ if __name__ == "__main__" and VENV_PYTHON.is_file():
 
 from fastapi import FastAPI
 from faster_whisper import WhisperModel
-from deep_translator import GoogleTranslator
+from deep_translator import GoogleTranslator, MyMemoryTranslator
 from pydantic import BaseModel
 
 
@@ -192,16 +192,53 @@ def get_model() -> WhisperModel:
 
 
 def format_time(seconds: float) -> str:
-    h = int(seconds // 3600)
-    m = int((seconds % 3600) // 60)
-    s = int(seconds % 60)
-    ms = int((seconds - int(seconds)) * 1000)
-    return f"{h:02}:{m:02}:{s:02},{ms:03}"
+    total_ms = max(0, int(round(seconds * 1000)))
+    h, rem_ms = divmod(total_ms, 3_600_000)
+    m, rem_ms = divmod(rem_ms, 60_000)
+    s, ms = divmod(rem_ms, 1_000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+MYMEMORY_LOCALE_MAP = {
+    "en": "en-US",
+    "fr": "fr-FR",
+    "de": "de-DE",
+    "ja": "ja-JP",
+    "ko": "ko-KR",
+    "zh": "zh-CN",
+    "es": "es-ES",
+    "ru": "ru-RU",
+}
+
+
+def translate_to_vietnamese(
+    text: str, source_lang: str, google_translator: GoogleTranslator
+) -> str:
+    try:
+        translated = google_translator.translate(text)
+        if translated:
+            return translated
+    except Exception as google_error:
+        print(f"GoogleTranslator failed ({google_error}), trying MyMemoryTranslator...")
+        source_locale = MYMEMORY_LOCALE_MAP.get(source_lang, source_lang or "en-US")
+        try:
+            fallback = MyMemoryTranslator(
+                source=source_locale, target="vi-VN"
+            ).translate(text)
+            if fallback:
+                return fallback
+        except Exception as fallback_error:
+            print(f"MyMemoryTranslator fallback failed: {fallback_error}")
+    return text
 
 
 @app.post("/generate")
 def generate_subtitle(req: VideoRequest):
+    uploads_root = (WEB_ROOT / "uploads").resolve()
     video_path = Path(req.video_path).resolve()
+
+    if not video_path.is_relative_to(uploads_root):
+        return {"status": "error", "message": "Đường dẫn video không hợp lệ"}
 
     if not video_path.is_file():
         return {"status": "error", "message": "Không tìm thấy file video"}
@@ -217,10 +254,7 @@ def generate_subtitle(req: VideoRequest):
                 text = segment.text.strip()
 
                 if detected_lang != "vi" and text:
-                    try:
-                        text = translator.translate(text)
-                    except Exception as error:
-                        print(f"Translation failed: {error}")
+                    text = translate_to_vietnamese(text, detected_lang, translator)
 
                 srt_file.write(
                     f"{index}\n"
