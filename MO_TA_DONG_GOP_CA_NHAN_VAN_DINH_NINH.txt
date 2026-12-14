@@ -1,0 +1,21 @@
+Nhóm 11
+Họ tên: Văn Đình Ninh
+Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt tự động tích hợp hệ thống kỹ năng AI Coding Agent (FastAPI + Faster-Whisper + PHP 8 + FFmpeg)
+
+Quy tắc nhánh:
+vandinhninh/*
+vandinhninh/fix/*
+vandinhninh/feat/*
+
+Nhánh thực tế trên GitHub (https://github.com/Dinhductho/PTPMMNM-KHMT18-01-NHOM-11):
+- vandinhninh/fix/api-path-and-timestamp
+- vandinhninh/feat/ai-backend-and-tdd-skills
+
+Mô tả đóng góp (33.3% khối lượng dự án — chia đều 3 thành viên):
+- Phát triển Backend AI bằng FastAPI (python-api/main.py, python-api/requirements.txt) tích hợp mô hình nhận diện giọng nói Faster-Whisper và dịch tự động sang tiếng Việt (GoogleTranslator kèm cơ chế dự phòng MyMemoryTranslator), khóa lỗ hổng Path Traversal và chuẩn hóa hàm thời gian format_time().
+- Xây dựng bộ khởi chạy đa tiến trình tự động nạp môi trường ảo .venv, tìm php.exe và chạy đồng thời máy chủ Python API (cổng 8000) cùng máy chủ Web PHP (cổng 8080).
+- Xây dựng luồng xử lý tệp tải lên phía máy chủ và gọi API sinh phụ đề qua HTTP JSON tại web-php/process.php.
+- Viết bộ Unit Tests TDD (python-api/tests/test_main.py) và thiết kế 2 kỹ năng AI Agent tdd-red-green-refactor (kèm script verify_stack.ps1) và security-and-code-review.
+
+Vai trò trong kiến trúc hệ thống:
+- Phụ trách Tầng Lõi Dịch vụ AI Backend, Bộ Khởi chạy Hệ thống và Kiểm thử/Bảo mật API (AI Core Service, Process Launcher & TDD/Security Layer): đảm nhiệm trung tâm xử lý trí tuệ nhân tạo chuyển đổi giọng nói từ video thành phụ đề tiếng Việt, điều phối kết nối giữa tầng Web PHP và tầng Python FastAPI.
