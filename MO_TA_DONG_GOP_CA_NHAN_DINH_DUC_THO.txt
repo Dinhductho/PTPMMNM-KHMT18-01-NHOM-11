@@ -1,0 +1,25 @@
+Nhóm 11
+Họ tên: Đinh Đức Thọ
+Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt tự động tích hợp hệ thống kỹ năng AI Coding Agent (FastAPI + Faster-Whisper + PHP 8 + FFmpeg)
+
+Quy tắc nhánh:
+ducthopv/*
+ducthopv/fix/*
+ducthopv/feat/*
+
+Các nhánh đóng góp trên GitHub (https://github.com/Dinhductho/PTPMMNM-KHMT18-01-NHOM-11):
+- ducthopv/fix/srt-sequential-index
+- ducthopv/fix/xss-whitelist-ext
+- ducthopv/feat/dual-save-srt-vtt
+- ducthopv/feat/subtitle-editor-vtt
+- ducthopv/feat/agent-spec-skill
+- ducthopv/submission
+
+Mô tả đóng góp (33.3% khối lượng đề tài — chia đều 3 thành viên: Đinh Đức Thọ, Dương Anh Tài, Văn Đình Ninh):
+- Phát triển giao diện tải video đầu vào (web-php/index.php) hỗ trợ lọc các định dạng mp4, mkv, avi, mov, webm và hiển thị trạng thái chờ xử lý (không chỉnh sửa README.md thuộc phần của Dương Anh Tài và không chồng chéo phần lõi AI Backend/Launcher của Văn Đình Ninh).
+- Xây dựng giao diện trình phát HTML5 <video> tích hợp <track> WebVTT tiếng Việt song song với bảng chỉnh sửa mốc thời gian/nội dung phụ đề và tính năng bấm vào câu phụ đề để tua nhanh video (web-php/editor.php).
+- Xây dựng chức năng kiểm tra hợp lệ mốc thời gian, đánh số thứ tự liên tục và lưu đồng bộ kép cả hai định dạng .srt (dấu phẩy phần nghìn giây) và .vtt (chuẩn WEBVTT dấu chấm phần nghìn giây) tại web-php/save.php, đồng thời bọc htmlspecialchars chống lỗi bảo mật XSS.
+- Thiết kế AGENTS.md và bộ 5 kỹ năng chuẩn SKILL.md (.agents/skills/) hỗ trợ AI Agent Coding phát triển phần mềm cho dự án.
+
+Vai trò trong kiến trúc hệ thống:
+- Phụ trách Tầng Giao diện Người dùng, Trình biên tập Phụ đề Web và Điều phối Kỹ năng AI Agent (Presentation, Subtitle Editor & Agent Skills Layer): quản lý trải nghiệm tương tác từ bước chọn video tải lên, xem trước phụ đề trực tiếp trên trình duyệt đến bước chỉnh sửa và đảm bảo tính nhất quán dữ liệu giữa cặp tệp .srt/.vtt trên hệ thống lưu trữ.
