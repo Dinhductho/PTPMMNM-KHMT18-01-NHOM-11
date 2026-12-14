@@ -34,3 +34,16 @@ Nếu cần cài mới môi trường Python:
 py -3.12 -m venv python-api\.venv
 python-api\.venv\Scripts\python.exe -m pip install -r python-api\requirements.txt
 ```
+
+## Hệ thống Kỹ năng AI Agent (`.agents/skills/`)
+
+Dự án tích hợp bộ **AI Coding Agent Skills** chuẩn `SKILL.md` (`agentskills.io` / Antigravity / Claude Code / Cursor) hỗ trợ toàn diện quy trình phát triển phần mềm:
+
+- `AGENTS.md`: Bản đồ kiến trúc, bất biến kỹ thuật và bảng điều phối Skill.
+- `.agents/skills/spec-driven-planning`: Phân tích tác động liên tầng PHP ↔ FastAPI & lập đặc tả trước khi code.
+- `.agents/skills/tdd-red-green-refactor`: Quy trình Red-Green-Refactor TDD với mock Whisper/Translator và script xác thực stack (`verify_stack.ps1`).
+- `.agents/skills/systematic-debugging`: Gỡ lỗi có hệ thống 4 giai đoạn kèm script chẩn đoán tự động (`diagnose_env.ps1` / `diagnose_env.py`).
+- `.agents/skills/security-and-code-review`: Rà soát mã nguồn & kiểm toán bảo mật OWASP 2 tầng.
+- `.agents/skills/subtitle-media-pipeline`: Chuẩn hóa Whisper ASR, đồng bộ SRT/WebVTT, FFmpeg Hardsub Windows và công cụ kiểm định (`validate_subtitles.ps1` / `validate_subtitles.py`).
+
+Xem thuyết minh chi tiết và câu lệnh mẫu tại `docs/AI_AGENT_SKILLS.md`.

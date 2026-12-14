@@ -1,0 +1,21 @@
+Nhóm 11
+Họ tên: Dương Anh Tài
+Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt tự động tích hợp hệ thống kỹ năng AI Coding Agent (FastAPI + Faster-Whisper + PHP 8 + FFmpeg)
+
+Quy tắc nhánh:
+duonganhtai/*
+duonganhtai/fix/*
+duonganhtai/feat/*
+
+Nhánh thực tế trên GitHub (https://github.com/Dinhductho/PTPMMNM-KHMT18-01-NHOM-11):
+- duonganhtai/fix/ffmpeg-winget-discovery
+- duonganhtai/feat/readme-and-media-skills
+
+Mô tả đóng góp (33.3% khối lượng dự án — chia đều 3 thành viên):
+- Biên soạn và quản lý tài liệu hướng dẫn cài đặt, cấu trúc thư mục và quy trình khởi chạy toàn bộ dự án (README.md, .gitignore).
+- Phát triển và hoàn thiện chức năng kết xuất video gắn cứng phụ đề tiếng Việt (Hardsub) bằng FFmpeg trên Windows (web-php/export_video.php), tự động dò tìm gói Gyan.FFmpeg và bảo vệ tham số dòng lệnh bằng escapeshellarg().
+- Thiết kế kỹ năng AI Agent chuyên trách đường ống phụ đề & đa phương tiện subtitle-media-pipeline kèm script kiểm định tự động validate_subtitles.py / validate_subtitles.ps1.
+- Thiết kế kỹ năng gỡ lỗi hệ thống 4 giai đoạn systematic-debugging kèm script chẩn đoán môi trường tự động diagnose_env.py / diagnose_env.ps1.
+
+Vai trò trong kiến trúc hệ thống:
+- Phụ trách Tầng Kết xuất Video Đa phương tiện, Tài liệu Triển khai và Công cụ Chẩn đoán Hệ thống (Media Rendering, Documentation & Diagnostics Layer): chịu trách nhiệm khâu đầu ra cuối cùng biến video gốc và tệp .srt thành video MP4 Hardsub tiếng Việt hoàn chỉnh, đồng thời chuẩn hóa tài liệu vận hành README.md cho toàn dự án.
