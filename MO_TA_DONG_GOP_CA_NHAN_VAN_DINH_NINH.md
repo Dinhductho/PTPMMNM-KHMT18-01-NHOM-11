@@ -20,7 +20,7 @@
   - Sử dụng `word_timestamps=True` để tự động ngắt các đoạn người nói đọc quá nhanh kéo dài không nghỉ thành các câu phụ đề ngắn dễ đọc (tối đa 16 từ hoặc 6.5 giây), đồng thời lọc bỏ hiện tượng lặp từ/từ đệm khi nói níu.
 - **Nhiệm vụ 2 — Nhận diện & xuất văn bản Âm nhạc / Tiếng động vật (`python-api/speech_accuracy_events.py`)**:
   - Nhận diện cả từ thẻ âm thanh của Whisper lẫn thuật toán phân tích năng lượng RMS, tỷ số đỉnh xung (`peak_ratio`) và tốc độ qua điểm không (`Zero-Crossing Rate`) trên các khoảng không có lời thoại để tự động chèn dòng phụ đề `♪ [Âm nhạc] ♪` hoặc `[Tiếng động vật]` (chó sủa, mèo kêu, chim hót...) đúng mốc thời gian.
-- **Tích hợp Lõi FastAPI, Unit Tests TDD & Kỹ năng AI Agent**: Kết nối toàn bộ pipeline tại `POST /generate`, viết 7 bài Unit Tests TDD (`test_main.py`) và thiết kế 2 kỹ năng `tdd-red-green-refactor`, `security-and-code-review`.
+- **Tầng Truy xuất Database SQLite, REST API Lõi FastAPI & Kiểm thử TDD**: Xây dựng `python-api/db.py` (SQLite 3 WAL, Prepared Statements chống SQL Injection, `ON DELETE CASCADE`), các endpoint `/projects`, `/projects/{code}/sync`, `/projects/{code}/export-log` trong `main.py`, viết 8 bài Unit Tests TDD (`test_main.py`) và thiết kế 2 kỹ năng `tdd-red-green-refactor`, `security-and-code-review`.
 
 ## 3. Vai trò trong kiến trúc hệ thống
 - **Phụ trách Tầng Lõi Trí tuệ Nhân tạo Nhận diện Giọng nói, Phân tích Sự kiện Âm thanh Phi lời thoại & Kiểm thử/Bảo mật API**: Đảm nhiệm chất lượng nhận diện ngôn ngữ nói trong điều kiện phát âm khó (nhanh, níu chữ) và nhận biết bối cảnh âm thanh (âm nhạc, tiếng động vật) của video.

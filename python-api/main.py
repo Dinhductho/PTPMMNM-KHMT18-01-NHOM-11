@@ -189,16 +189,46 @@ except ImportError:
     get_optimal_cpu_workers = None
     translate_batch_fast = None
 
+try:
+    import db as subtitle_db
+except ImportError:
+    subtitle_db = None
+
 
 app = FastAPI()
 model: WhisperModel | None = None
 
+if subtitle_db is not None:
+    try:
+        subtitle_db.init_db()
+    except Exception as db_init_err:
+        print(f"Database init warning: {db_init_err}")
+
 
 class VideoRequest(BaseModel):
     video_path: str
+    original_filename: str = ""
+    file_size_bytes: int = 0
     denoise: bool = True
     detect_events: bool = True
     fast_mode: bool = True
+
+
+class SyncCueItem(BaseModel):
+    cue_index: int
+    start_time: str
+    end_time: str
+    content_vi: str
+
+
+class SyncProjectRequest(BaseModel):
+    file_ext: str = "mp4"
+    cues: list[SyncCueItem]
+
+
+class ExportLogRequest(BaseModel):
+    output_file: str = ""
+    notes: str = "FFmpeg Hardsub MP4 exported"
 
 
 @app.get("/")
@@ -209,6 +239,7 @@ def root():
         "endpoints": {
             "generate": "POST /generate",
             "health": "GET /health",
+            "projects": "GET /projects",
         },
     }
 
@@ -355,12 +386,40 @@ def generate_subtitle(req: VideoRequest):
                     final_texts[idx] = translate_to_vietnamese(txt, lang, translator)
 
         srt_path = video_path.with_suffix(".srt")
+        db_cues_payload: list[dict] = []
+        seg_langs_by_idx: list[str] = []
+
+        for idx, cue in enumerate(cues):
+            if getattr(cue, "is_audio_event", False):
+                seg_langs_by_idx.append("event")
+            elif detect_segment_language is not None:
+                seg_langs_by_idx.append(
+                    detect_segment_language(cue.text.strip(), default_lang=detected_lang)
+                )
+            else:
+                seg_langs_by_idx.append(detected_lang)
+
         with srt_path.open("w", encoding="utf-8") as srt_file:
-            for index, (cue, text) in enumerate(zip(cues, final_texts), start=1):
-                srt_file.write(
-                    f"{index}\n"
-                    f"{format_time(cue.start)} --> {format_time(cue.end)}\n"
-                    f"{text}\n\n"
+            for index, (cue, text, s_lang) in enumerate(
+                zip(cues, final_texts, seg_langs_by_idx), start=1
+            ):
+                t_start = format_time(cue.start)
+                t_end = format_time(cue.end)
+                srt_file.write(f"{index}\n{t_start} --> {t_end}\n{text}\n\n")
+                ev_type = (
+                    subtitle_db.classify_cue_event_type(text)
+                    if subtitle_db is not None
+                    else "speech"
+                )
+                db_cues_payload.append(
+                    {
+                        "cue_index": index,
+                        "start_time": t_start,
+                        "end_time": t_end,
+                        "source_lang": s_lang,
+                        "event_type": ev_type,
+                        "content_vi": text,
+                    }
                 )
     except Exception as error:
         return {
@@ -373,6 +432,25 @@ def generate_subtitle(req: VideoRequest):
 
     elapsed_sec = round(time.monotonic() - started_at, 2)
     langs_summary = ",".join(sorted(detected_langs_set)) if detected_langs_set else detected_lang
+
+    if subtitle_db is not None:
+        try:
+            file_sz = req.file_size_bytes or (
+                video_path.stat().st_size if video_path.is_file() else 0
+            )
+            subtitle_db.save_generated_project(
+                video_code=video_path.stem,
+                original_filename=req.original_filename or video_path.name,
+                file_ext=video_path.suffix.lstrip(".") or "mp4",
+                file_size_bytes=file_sz,
+                detected_languages=langs_summary,
+                processing_time_sec=elapsed_sec,
+                cues_data=db_cues_payload,
+                srt_path=srt_path.name,
+            )
+        except Exception as db_err:
+            print(f"Database save warning: {db_err}")
+
     return {
         "status": "success",
         "language": detected_lang,
@@ -380,6 +458,76 @@ def generate_subtitle(req: VideoRequest):
         "elapsed_sec": elapsed_sec,
         "srt_path": str(srt_path),
     }
+
+
+def _valid_video_code(code: str) -> bool:
+    import re
+
+    return bool(re.fullmatch(r"[a-zA-Z0-9_]{1,64}", code))
+
+
+@app.get("/projects")
+def api_list_projects(limit: int = 50):
+    if subtitle_db is None:
+        return {"status": "error", "message": "Database module chưa kích hoạt"}
+    return {
+        "status": "ok",
+        "stats": subtitle_db.get_db_stats(),
+        "projects": subtitle_db.list_projects(limit=max(1, min(200, limit))),
+    }
+
+
+@app.get("/projects/{video_code}")
+def api_get_project(video_code: str):
+    if subtitle_db is None or not _valid_video_code(video_code):
+        return {"status": "error", "message": "Mã dự án không hợp lệ"}
+    detail = subtitle_db.get_project_detail(video_code)
+    if detail is None:
+        return {"status": "error", "message": "Không tìm thấy dự án trong Database"}
+    return {"status": "ok", "project": detail}
+
+
+@app.post("/projects/{video_code}/sync")
+def api_sync_project_cues(video_code: str, req: SyncProjectRequest):
+    if subtitle_db is None or not _valid_video_code(video_code):
+        return {"status": "error", "message": "Mã dự án không hợp lệ"}
+    cues_payload = [
+        {
+            "cue_index": item.cue_index,
+            "start_time": item.start_time,
+            "end_time": item.end_time,
+            "event_type": subtitle_db.classify_cue_event_type(item.content_vi),
+            "content_vi": item.content_vi,
+        }
+        for item in req.cues
+    ]
+    subtitle_db.sync_edited_cues(video_code, cues_payload, file_ext=req.file_ext)
+    return {"status": "ok", "synced_cues": len(cues_payload)}
+
+
+@app.post("/projects/{video_code}/export-log")
+def api_log_export(video_code: str, req: ExportLogRequest):
+    if subtitle_db is None or not _valid_video_code(video_code):
+        return {"status": "error", "message": "Mã dự án không hợp lệ"}
+    logged = subtitle_db.log_export_action(
+        video_code,
+        output_file=req.output_file or f"{video_code}_subbed.mp4",
+        notes=req.notes,
+    )
+    return {"status": "ok", "logged": logged}
+
+
+@app.delete("/projects/{video_code}")
+def api_delete_project(video_code: str):
+    if subtitle_db is None or not _valid_video_code(video_code):
+        return {"status": "error", "message": "Mã dự án không hợp lệ"}
+    deleted = subtitle_db.delete_project(video_code)
+    uploads_dir = (WEB_ROOT / "uploads").resolve()
+    if uploads_dir.is_dir():
+        for artifact in uploads_dir.glob(f"{video_code}*"):
+            if artifact.is_file() and artifact.resolve().is_relative_to(uploads_dir):
+                artifact.unlink(missing_ok=True)
+    return {"status": "ok", "deleted": deleted}
 
 
 if __name__ == "__main__":

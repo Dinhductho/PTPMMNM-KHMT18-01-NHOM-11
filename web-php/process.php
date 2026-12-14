@@ -36,6 +36,8 @@ if (!move_uploaded_file($_FILES['video']['tmp_name'], $videoFullPath)) {
 
 $payload = json_encode([
     'video_path' => $videoFullPath,
+    'original_filename' => $originalName,
+    'file_size_bytes' => (int) (filesize($videoFullPath) ?: 0),
     'denoise' => isset($_POST['denoise']),
     'detect_events' => isset($_POST['detect_events']),
     'fast_mode' => isset($_POST['fast_mode']),

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import main
+import db as subtitle_db
 from multilingual_noise import detect_segment_language, needs_vietnamese_translation
 from speech_accuracy_events import (
     classify_audio_event,
@@ -138,6 +139,75 @@ class SubtitleApiTddTests(unittest.TestCase):
         finally:
             test_video.unlink(missing_ok=True)
             test_srt.unlink(missing_ok=True)
+            subtitle_db.delete_project("vid_tdd_upgraded")
+
+    def test_database_schema_crud_sync_and_cascade_delete(self):
+        """Kiem thu luoc do 3 bang SQLite (videos, subtitle_cues, export_history), sync edit & ON DELETE CASCADE."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_db = Path(tmp_dir) / "test_subtitle.db"
+            subtitle_db.init_db(tmp_db)
+
+            cues = [
+                {
+                    "cue_index": 1,
+                    "start_time": "00:00:00,000",
+                    "end_time": "00:00:03,500",
+                    "source_lang": "en",
+                    "event_type": "speech",
+                    "content_vi": "Chào mừng đến với Nhóm 11",
+                },
+                {
+                    "cue_index": 2,
+                    "start_time": "00:00:04,000",
+                    "end_time": "00:00:08,000",
+                    "source_lang": "event",
+                    "event_type": "music",
+                    "content_vi": "♪ [Âm nhạc] ♪",
+                },
+            ]
+            subtitle_db.save_generated_project(
+                video_code="vid_db_test01",
+                original_filename="demo_1min.mp4",
+                file_ext="mp4",
+                file_size_bytes=512000,
+                detected_languages="en,fr",
+                processing_time_sec=12.5,
+                cues_data=cues,
+                srt_path="vid_db_test01.srt",
+                db_path=tmp_db,
+            )
+
+            stats = subtitle_db.get_db_stats(tmp_db)
+            self.assertEqual(stats["total_videos"], 1)
+            self.assertEqual(stats["total_cues"], 2)
+            self.assertEqual(stats["total_music_tags"], 1)
+
+            # Dong bo chinh sua phu de va log xuat Hardsub
+            subtitle_db.sync_edited_cues(
+                "vid_db_test01",
+                [
+                    {
+                        "cue_index": 1,
+                        "start_time": "00:00:00,000",
+                        "end_time": "00:00:04,000",
+                        "content_vi": "Đã chỉnh sửa nội dung tiếng Việt",
+                    }
+                ],
+                db_path=tmp_db,
+            )
+            subtitle_db.log_export_action(
+                "vid_db_test01", "vid_db_test01_subbed.mp4", db_path=tmp_db
+            )
+
+            detail = subtitle_db.get_project_detail("vid_db_test01", db_path=tmp_db)
+            self.assertIsNotNone(detail)
+            self.assertEqual(detail["cue_count"], 1)
+            self.assertEqual(detail["cues"][0]["content_vi"], "Đã chỉnh sửa nội dung tiếng Việt")
+            self.assertEqual(len(detail["history"]), 3)
+
+            # Kiem tra ON DELETE CASCADE xoa sach ca 3 bang
+            self.assertTrue(subtitle_db.delete_project("vid_db_test01", db_path=tmp_db))
+            self.assertIsNone(subtitle_db.get_project_detail("vid_db_test01", db_path=tmp_db))
 
 
 if __name__ == "__main__":
