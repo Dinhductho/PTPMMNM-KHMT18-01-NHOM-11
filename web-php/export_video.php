@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+$allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm'];
 $id = preg_replace('/[^a-zA-Z0-9_]/', '', $_GET['id'] ?? '');
 $ext = preg_replace('/[^a-zA-Z0-9]/', '', strtolower($_GET['ext'] ?? 'mp4'));
 $uploadDir = __DIR__ . '/uploads/';
@@ -8,16 +9,19 @@ $inputVideo = $uploadDir . $id . '.' . $ext;
 $srtFile = $uploadDir . $id . '.srt';
 $outputVideo = $uploadDir . $id . '_subbed.mp4';
 
-if ($id === '' || !file_exists($inputVideo) || !file_exists($srtFile)) {
+if ($id === '' || !in_array($ext, $allowedExtensions, true) || !file_exists($inputVideo) || !file_exists($srtFile)) {
     http_response_code(404);
     die("Thiếu file nguồn để xuất video.");
 }
 
 $ffmpegPath = trim((string) shell_exec('where.exe ffmpeg 2>NUL'));
-if ($ffmpegPath === '') {
+if ($ffmpegPath !== '') {
+    $ffmpegPath = trim(preg_split('/\R/', $ffmpegPath)[0] ?? '');
+}
+if ($ffmpegPath === '' || !file_exists($ffmpegPath)) {
     $localAppData = getenv('LOCALAPPDATA');
     $matches = $localAppData
-        ? glob($localAppData . '\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_*\\ffmpeg-*\\bin\\ffmpeg.exe')
+        ? glob($localAppData . '\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg*\\ffmpeg-*\\bin\\ffmpeg.exe')
         : [];
     $ffmpegPath = $matches[0] ?? '';
 }
