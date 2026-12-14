@@ -6,12 +6,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     die("Phương thức không hợp lệ.");
 }
 
+$allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm'];
 $id = preg_replace('/[^a-zA-Z0-9_]/', '', $_POST['id'] ?? '');
 $ext = preg_replace('/[^a-zA-Z0-9]/', '', strtolower($_POST['ext'] ?? 'mp4'));
 $times = $_POST['times'] ?? [];
 $texts = $_POST['texts'] ?? [];
 
-if ($id === '' || !is_array($times) || !is_array($texts)) {
+if ($id === '' || !in_array($ext, $allowedExtensions, true) || !is_array($times) || !is_array($texts)) {
     http_response_code(400);
     die("Dữ liệu không hợp lệ.");
 }
@@ -24,12 +25,19 @@ if (!file_exists($srtPath) || !file_exists($uploadDir . "{$id}.vtt")) {
 }
 $srtLines = [];
 $count = min(count($times), count($texts));
+$seqIndex = 1;
+$srtTimePattern = '/^\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}$/';
 
 for ($i = 0; $i < $count; $i++) {
     $time = trim((string) $times[$i]);
     $text = trim((string) $texts[$i]);
     if ($time !== '' && $text !== '') {
-        $srtLines[] = ($i + 1) . "\n" . $time . "\n" . str_replace("\r\n", "\n", $text);
+        if (!preg_match($srtTimePattern, $time)) {
+            http_response_code(400);
+            die("Định dạng thời gian SRT không hợp lệ ở dòng #" . ($i + 1));
+        }
+        $srtLines[] = $seqIndex . "\n" . $time . "\n" . str_replace("\r\n", "\n", $text);
+        $seqIndex++;
     }
 }
 
