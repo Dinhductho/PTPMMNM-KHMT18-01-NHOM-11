@@ -1,25 +1,20 @@
 Nhóm 11
 Họ tên: Đinh Đức Thọ
-Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt tự động tích hợp hệ thống kỹ năng AI Coding Agent (FastAPI + Faster-Whisper + PHP 8 + FFmpeg)
+Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt đa ngôn ngữ tự động tích hợp hệ thống kỹ năng AI Coding Agent
 
 Quy tắc nhánh:
 ducthopv/*
 ducthopv/fix/*
 ducthopv/feat/*
 
-Các nhánh đóng góp trên GitHub (https://github.com/Dinhductho/PTPMMNM-KHMT18-01-NHOM-11):
-- ducthopv/fix/srt-sequential-index
-- ducthopv/fix/xss-whitelist-ext
-- ducthopv/feat/dual-save-srt-vtt
-- ducthopv/feat/subtitle-editor-vtt
-- ducthopv/feat/agent-spec-skill
-- ducthopv/submission
+Nhánh thực tế trên GitHub:
+- ducthopv/fix/multilingual-noise-filter (Nhiệm vụ 5: Lọc tạp âm và xử lý đa ngôn ngữ Anh - Việt - Pháp pha trộn)
+- ducthopv/feat/modern-studio-ui (Nhiệm vụ 3: Nâng cấp toàn diện giao diện Studio hiện đại & kỹ năng spec-driven-planning)
 
-Mô tả đóng góp (33.3% khối lượng đề tài — chia đều 3 thành viên: Đinh Đức Thọ, Dương Anh Tài, Văn Đình Ninh):
-- Phát triển giao diện tải video đầu vào (web-php/index.php) hỗ trợ lọc các định dạng mp4, mkv, avi, mov, webm và hiển thị trạng thái chờ xử lý (không chỉnh sửa README.md thuộc phần của Dương Anh Tài và không chồng chéo phần lõi AI Backend/Launcher của Văn Đình Ninh).
-- Xây dựng giao diện trình phát HTML5 <video> tích hợp <track> WebVTT tiếng Việt song song với bảng chỉnh sửa mốc thời gian/nội dung phụ đề và tính năng bấm vào câu phụ đề để tua nhanh video (web-php/editor.php).
-- Xây dựng chức năng kiểm tra hợp lệ mốc thời gian, đánh số thứ tự liên tục và lưu đồng bộ kép cả hai định dạng .srt (dấu phẩy phần nghìn giây) và .vtt (chuẩn WEBVTT dấu chấm phần nghìn giây) tại web-php/save.php, đồng thời bọc htmlspecialchars chống lỗi bảo mật XSS.
-- Thiết kế AGENTS.md và bộ 5 kỹ năng chuẩn SKILL.md (.agents/skills/) hỗ trợ AI Agent Coding phát triển phần mềm cho dự án.
+Mô tả đóng góp (Phụ trách Nhiệm vụ 3 và Nhiệm vụ 5):
+- Thực hiện Nhiệm vụ 5 (Xử lý tạp âm và đa ngôn ngữ pha trộn trong một video): xây dựng bộ tiền xử lý khử tạp âm nền bằng bộ lọc tần số thoại kết hợp FFT denoise và thuật toán nhận diện ngôn ngữ riêng cho từng câu thoại (Tiếng Anh, Tiếng Việt, Tiếng Pháp...), giữ nguyên câu tiếng Việt gốc và chỉ dịch chọn lọc các câu ngoại ngữ sang tiếng Việt.
+- Thực hiện Nhiệm vụ 3 (Cải thiện giao diện): thiết kế mới giao diện Dark Studio cho trang kéo-thả tải video, hộp chọn chế độ xử lý AI, trình biên tập phụ đề đồng bộ tô sáng câu theo thời gian phát video, thanh tìm kiếm nhanh, nút thêm/xóa câu trực tiếp, huy hiệu phân biệt nhãn Âm nhạc/Tiếng động vật và lưu đồng bộ kép .srt/.vtt.
+- Thiết kế tệp quy tắc kiến trúc AGENTS.md và kỹ năng lập kế hoạch đặc tả spec-driven-planning cho AI Agent của nhóm.
 
 Vai trò trong kiến trúc hệ thống:
-- Phụ trách Tầng Giao diện Người dùng, Trình biên tập Phụ đề Web và Điều phối Kỹ năng AI Agent (Presentation, Subtitle Editor & Agent Skills Layer): quản lý trải nghiệm tương tác từ bước chọn video tải lên, xem trước phụ đề trực tiếp trên trình duyệt đến bước chỉnh sửa và đảm bảo tính nhất quán dữ liệu giữa cặp tệp .srt/.vtt trên hệ thống lưu trữ.
+- Phụ trách Tầng Giao diện Trải nghiệm Người dùng (Studio UI/UX), Mô-đun Xử lý Đa ngôn ngữ/Lọc tạp âm và Điều phối Đặc tả AI Agent.
