@@ -1,57 +1,27 @@
-# MÔ TẢ ĐÓNG GÓP VÀ ĐỊNH NGHĨA NHÁNH ĐÓNG GÓP CÁ NHÂN
+# MÔ TẢ ĐÓNG GÓP VÀ ĐỊNH NGHĨA NHÁNH ĐÓNG GÓP CÁ NHÂN — ĐINH ĐỨC THỌ
 
 - **Nhóm**: Nhóm 11 (`PTPMMNM - KHMT18-01`)
-- **Thành viên Nhóm 11**:
-  1. **Đinh Đức Thọ** (Cá nhân nộp báo cáo này)
-  2. **Dương Anh Tài**
-  3. **Văn Đình Ninh**
-- **Họ và tên sinh viên**: **Đinh Đức Thọ**
-- **Đề tài**: **Subtitle App** — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt tự động tích hợp hệ thống kỹ năng AI Coding Agent (`FastAPI` + `Faster-Whisper` + `PHP 8` + `FFmpeg` + `Agent Skills`)
-- **Repository GitHub**: https://github.com/Dinhductho/PTPMMNM-KHMT18-01-NHOM-11
+- **Họ và tên**: **Đinh Đức Thọ**
+- **Đề tài**: **Subtitle App** — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt đa ngôn ngữ tự động tích hợp hệ thống kỹ năng AI Coding Agent
+- **Nhiệm vụ được phân công**: **Nhiệm vụ 3 (Cải thiện giao diện)** và **Nhiệm vụ 5 (Xử lý âm thanh tạp từ nhiều ngôn ngữ pha trộn trong một video: Anh, Việt, Pháp...)**
 
----
+## 1. Quy tắc nhánh đóng góp cá nhân
+- `ducthopv/*`
+- `ducthopv/fix/*`
+- `ducthopv/feat/*`
 
-## 1. Quy tắc nhánh đóng góp cá nhân (Branch Naming Convention)
+**Nhánh thực tế trên GitHub**:
+- `ducthopv/fix/multilingual-noise-filter` *(Nhiệm vụ 5)*: Xây dựng mô-đun lọc tạp âm nền bằng bộ lọc tần số thoại kết hợp khử nhiễu FFT và thuật toán nhận diện ngôn ngữ riêng trên từng câu phụ đề (Anh, Việt, Pháp...) để dịch chọn lọc về tiếng Việt, chuẩn hóa lưu đồng bộ `.srt`/`.vtt`.
+- `ducthopv/feat/modern-studio-ui` *(Nhiệm vụ 3)*: Nâng cấp toàn diện giao diện Studio hiện đại cho trang kéo-thả tải video, tuỳ chọn chế độ xử lý AI, trình biên tập phụ đề tự động tô sáng câu theo tiến trình phát video, thanh tìm kiếm, thêm/xóa dòng phụ đề trực tiếp và kỹ năng AI Agent `spec-driven-planning`.
 
-Toàn bộ nhánh đóng góp của **Đinh Đức Thọ** tuân thủ tiền tố `ducthopv` (không chỉnh sửa trực tiếp trên `main` và không chạm vào `README.md` thuộc phạm vi của Dương Anh Tài để tránh xung đột):
-
-- `ducthopv/*` — Nhánh tích hợp công việc cá nhân (`ducthopv/submission`).
-- `ducthopv/feat/*` — Nhánh phát triển tính năng & thiết kế AI Agent Skills:
-  - `ducthopv/feat/dual-save-srt-vtt` (Xử lý lưu và đồng bộ kép `.srt` & `.vtt` tại `web-php/save.php`)
-  - `ducthopv/feat/subtitle-editor-vtt` (Trình xem trước `<video>` + `<track>` và chỉnh sửa phụ đề `web-php/editor.php`)
-  - `ducthopv/feat/agent-spec-skill` (Thiết kế quy tắc `AGENTS.md` và bộ kỹ năng `.agents/skills/` hỗ trợ AI Agent Coding)
-- `ducthopv/fix/*` — Nhánh sửa lỗi & chuẩn hóa dữ liệu giao diện:
-  - `ducthopv/fix/srt-sequential-index` (Đánh lại số thứ tự SRT liên tiếp `1, 2, 3...` và kiểm tra regex mốc thời gian khi lưu phụ đề trong `web-php/save.php`)
-  - `ducthopv/fix/xss-whitelist-ext` (Kiểm tra danh sách trắng định dạng video và bọc `htmlspecialchars` chống XSS trên `web-php/editor.php`, `web-php/save.php`)
-
----
-
-## 2. Mô tả đóng góp cá nhân của Đinh Đức Thọ (33.3% — Chia đều 3 thành viên)
-
-1. **Xây dựng giao diện chọn & tải video đầu vào (`web-php/index.php`)**:
-   - Thiết kế form tải tệp video trực quan, lọc định dạng hợp lệ ngay trên trình duyệt (`mp4, mkv, avi, mov, webm`) và hiển thị thông báo trạng thái chờ xử lý (`#loading`).
-2. **Phát triển trình xem trước Video WebVTT & Giao diện sửa phụ đề (`web-php/editor.php`)**:
-   - Xây dựng giao diện 2 cột song song: cột trái phát HTML5 `<video>` kèm thẻ `<track kind="subtitles" srclang="vi">` có tham số `?t=time()` chống cache cũ; cột phải hiển thị danh sách ô nhập thời gian và nội dung từng câu phụ đề.
-   - Cài đặt hàm JavaScript `seekVideo(seconds)` cho phép bấm vào câu phụ đề bất kỳ để tua nhanh video đến đúng thời điểm tương ứng.
-3. **Xử lý lưu trữ & đồng bộ kép định dạng `.srt` và `.vtt` (`web-php/save.php`)**:
-   - Kiểm tra hợp lệ tham số `id`, danh sách trắng `ext` và định dạng chuỗi thời gian `HH:MM:SS,mmm --> HH:MM:SS,mmm`.
-   - Đánh số thứ tự liên tục và ghi đồng bộ cả file `.srt` (dùng dấu phẩy `,` cho tải về & FFmpeg) lẫn file `.vtt` (tiêu đề `WEBVTT`, chuyển dấu phẩy thành dấu chấm `.` cho trình duyệt).
-4. **Thiết kế Hệ thống Kỹ năng AI Agent hỗ trợ phát triển phần mềm (`AGENTS.md`, `.agents/skills/`)**:
-   - Thiết kế `AGENTS.md` và bộ 5 kỹ năng chuẩn `SKILL.md` (`spec-driven-planning`, `tdd-red-green-refactor`, `systematic-debugging`, `security-and-code-review`, `subtitle-media-pipeline`) phục vụ quy trình Agent Coding cho dự án.
-
----
+## 2. Mô tả đóng góp chi tiết
+- **Nhiệm vụ 5 — Xử lý tạp âm & đa ngôn ngữ pha trộn (`python-api/multilingual_noise.py`, `web-php/save.php`)**:
+  - Tiền xử lý âm thanh video bằng chuỗi bộ lọc thông cao/thông thấp (`85Hz–7800Hz`), khử nhiễu phổ `afftdn` và cân bằng âm lượng động giúp tách giọng nói khỏi tạp âm nền.
+  - Khắc phục hạn chế khóa cứng 1 ngôn ngữ cho cả video: phân tích dấu câu và từ vựng đặc trưng trên từng đoạn thoại để nhận diện chính xác câu tiếng Việt, tiếng Anh, tiếng Pháp... pha trộn trong cùng một video; giữ nguyên câu gốc tiếng Việt và chỉ đưa các câu ngoại ngữ đi dịch sang tiếng Việt.
+- **Nhiệm vụ 3 — Cải thiện giao diện người dùng (`web-php/index.php`, `web-php/editor.php`)**:
+  - Thiết kế lại giao diện tối (Dark Studio Theme) hiện đại: vùng kéo-thả video có hiển thị dung lượng tệp, bảng bật/tắt 3 chế độ thông minh và thanh tiến trình động.
+  - Nâng cấp trình biên tập 2 cột: tự động tô sáng dòng phụ đề đang phát trên video, gắn huy hiệu màu trực quan cho dòng `♪ Âm nhạc` và `🐾 Tiếng động vật`, hỗ trợ tìm kiếm nhanh, thêm/xóa câu phụ đề và thông báo trạng thái lưu đồng bộ `.srt`/`.vtt`.
+- **Hệ thống Kỹ năng AI Agent (`AGENTS.md`, `.agents/skills/spec-driven-planning/`)**: Thiết kế quy tắc kiến trúc chung và kỹ năng lập đặc tả trước khi lập trình.
 
 ## 3. Vai trò trong kiến trúc hệ thống
-
-- **Phụ trách Tầng Giao diện Người dùng, Trình biên tập Phụ đề Web & Điều phối AI Agent Skills (Presentation, Subtitle Editor & Agent Skills Layer)**:
-  - Quản lý điểm tương tác trực tiếp với người dùng cuối từ khâu chọn video tải lên (`index.php`), xem trước phụ đề tiếng Việt trên trình duyệt (`editor.php`) đến khâu chỉnh sửa, kiểm tra hợp lệ và đảm bảo tính nhất quán dữ liệu giữa cặp tệp `.srt` và `.vtt` (`save.php`), đồng thời chuẩn hóa bộ kỹ năng AI Agent hỗ trợ quy trình phát triển của nhóm.
-
----
-
-## 4. Bảng phân chia công việc đồng đều 3 thành viên Nhóm 11 (33.3% × 3)
-
-| Thành viên | Tỷ trọng | Vai trò trong kiến trúc hệ thống | Phạm vi File & Hạng mục phụ trách (Tách biệt, không chồng chéo) |
-| :--- | :-: | :--- | :--- |
-| **1. Đinh Đức Thọ** (`ducthopv/*`) | **33.3%** | **Tầng Giao diện Web, Trình sửa Phụ đề & Thiết kế AI Agent Skills** | `web-php/index.php`, `web-php/editor.php`, `web-php/save.php`, `AGENTS.md`, `.agents/skills/*`, `docs/*` |
-| **2. Dương Anh Tài** | **33.3%** | **Tài liệu Hệ thống (`README.md`), Chuẩn hóa Triển khai & Kết xuất Video Hardsub** | `README.md`, `.gitignore`, hướng dẫn cài đặt môi trường & quy trình kết xuất video FFmpeg (`web-php/export_video.php`, kiểm thử vận hành) |
-| **3. Văn Đình Ninh** (`ninh206`) | **33.3%** | **Tầng Lõi AI Backend, Dịch vụ FastAPI/Launcher & Cầu nối Xử lý AI** | `python-api/main.py` (Whisper ASR, Dịch tiếng Việt, FastAPI `/generate`, `/health`, Launcher đa tiến trình `:8000`/`:8080`), `python-api/requirements.txt`, `web-php/process.php` |
+- **Phụ trách Tầng Giao diện Trải nghiệm Người dùng (UI/UX Studio), Tiền xử lý Đa ngôn ngữ/Tạp âm & Điều phối Đặc tả AI Agent**: Đảm bảo âm thanh đa ngôn ngữ nhiễu tạp được làm sạch và phân loại đúng ngôn ngữ từng câu, đồng thời mang lại giao diện biên tập phụ đề trực quan, hiện đại cho người dùng cuối.
