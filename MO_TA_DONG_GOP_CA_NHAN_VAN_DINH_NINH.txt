@@ -1,21 +1,20 @@
 Nhóm 11
 Họ tên: Văn Đình Ninh
-Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt tự động tích hợp hệ thống kỹ năng AI Coding Agent (FastAPI + Faster-Whisper + PHP 8 + FFmpeg)
+Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt đa ngôn ngữ tự động tích hợp hệ thống kỹ năng AI Coding Agent
 
 Quy tắc nhánh:
 vandinhninh/*
 vandinhninh/fix/*
 vandinhninh/feat/*
 
-Nhánh thực tế trên GitHub (https://github.com/Dinhductho/PTPMMNM-KHMT18-01-NHOM-11):
-- vandinhninh/fix/api-path-and-timestamp
-- vandinhninh/feat/ai-backend-and-tdd-skills
+Nhánh thực tế trên GitHub:
+- vandinhninh/fix/fast-slurred-speech-accuracy (Nhiệm vụ 1: Tăng độ chính xác giọng đọc níu, nhanh, không rõ từ & chuẩn hóa API)
+- vandinhninh/feat/music-and-animal-sound-tags (Nhiệm vụ 2: Nhận diện xuất nhãn văn bản Âm nhạc / Tiếng động vật & kiểm thử TDD)
 
-Mô tả đóng góp (33.3% khối lượng dự án — chia đều 3 thành viên):
-- Phát triển Backend AI bằng FastAPI (python-api/main.py, python-api/requirements.txt) tích hợp mô hình nhận diện giọng nói Faster-Whisper và dịch tự động sang tiếng Việt (GoogleTranslator kèm cơ chế dự phòng MyMemoryTranslator), khóa lỗ hổng Path Traversal và chuẩn hóa hàm thời gian format_time().
-- Xây dựng bộ khởi chạy đa tiến trình tự động nạp môi trường ảo .venv, tìm php.exe và chạy đồng thời máy chủ Python API (cổng 8000) cùng máy chủ Web PHP (cổng 8080).
-- Xây dựng luồng xử lý tệp tải lên phía máy chủ và gọi API sinh phụ đề qua HTTP JSON tại web-php/process.php.
-- Viết bộ Unit Tests TDD (python-api/tests/test_main.py) và thiết kế 2 kỹ năng AI Agent tdd-red-green-refactor (kèm script verify_stack.ps1) và security-and-code-review.
+Mô tả đóng góp (Phụ trách Nhiệm vụ 1 và Nhiệm vụ 2):
+- Thực hiện Nhiệm vụ 1 (Chỉnh sửa độ chính xác khi người đọc níu, nhanh, không rõ từ): tinh chỉnh tham số bộ lọc tiếng nói VAD độ nhạy cao kèm đệm âm tiết (speech_pad_ms), giải mã bám sát ngữ cảnh câu trước, khử hiện tượng lặp từ/từ đệm khi đọc níu và dùng mốc thời gian từng từ (word_timestamps) để tự động ngắt câu vừa tầm đọc khi người nói phát âm quá nhanh không nghỉ.
+- Thực hiện Nhiệm vụ 2 (Nhận diện âm nhạc và tiếng động vật): xây dựng bộ phân loại thẻ âm thanh kết hợp phân tích phổ năng lượng và tần số qua điểm không (Zero-Crossing Rate) trong các khoảng phi lời thoại để tự động xuất dòng phụ đề ♪ [Âm nhạc] ♪ hoặc [Tiếng động vật] (tiếng chó sủa, mèo kêu, chim hót...) đúng mốc thời gian trong video.
+- Phát triển dịch vụ lõi FastAPI (main.py), bộ 7 bài kiểm thử tự động TDD (test_main.py) và 2 kỹ năng AI Agent tdd-red-green-refactor cùng security-and-code-review.
 
 Vai trò trong kiến trúc hệ thống:
-- Phụ trách Tầng Lõi Dịch vụ AI Backend, Bộ Khởi chạy Hệ thống và Kiểm thử/Bảo mật API (AI Core Service, Process Launcher & TDD/Security Layer): đảm nhiệm trung tâm xử lý trí tuệ nhân tạo chuyển đổi giọng nói từ video thành phụ đề tiếng Việt, điều phối kết nối giữa tầng Web PHP và tầng Python FastAPI.
+- Phụ trách Tầng Lõi Trí tuệ Nhân tạo Nhận diện Giọng nói, Nhận diện Sự kiện Âm thanh (Âm nhạc/Động vật) và Kiểm thử/Bảo mật Backend API.
