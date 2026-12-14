@@ -277,6 +277,7 @@ $totalCues = count($subtitles);
     <div class="topbar">
         <div class="brand">
             <a href="index.php">← Tải video mới</a>
+            <a href="history.php">🗄️ Lịch sử Database</a>
             <h1>Subtitle Studio Editor</h1>
         </div>
         <div class="stats">

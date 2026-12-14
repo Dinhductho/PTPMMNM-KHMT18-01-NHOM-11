@@ -13,7 +13,7 @@ Nhánh thực tế trên GitHub:
 
 Mô tả đóng góp (Phụ trách Nhiệm vụ 3 và Nhiệm vụ 5):
 - Thực hiện Nhiệm vụ 5 (Xử lý tạp âm và đa ngôn ngữ pha trộn trong một video): xây dựng bộ tiền xử lý khử tạp âm nền bằng bộ lọc tần số thoại kết hợp FFT denoise và thuật toán nhận diện ngôn ngữ riêng cho từng câu thoại (Tiếng Anh, Tiếng Việt, Tiếng Pháp...), giữ nguyên câu tiếng Việt gốc và chỉ dịch chọn lọc các câu ngoại ngữ sang tiếng Việt.
-- Thực hiện Nhiệm vụ 3 (Cải thiện giao diện): thiết kế mới giao diện Dark Studio cho trang kéo-thả tải video, hộp chọn chế độ xử lý AI, trình biên tập phụ đề đồng bộ tô sáng câu theo thời gian phát video, thanh tìm kiếm nhanh, nút thêm/xóa câu trực tiếp, huy hiệu phân biệt nhãn Âm nhạc/Tiếng động vật và lưu đồng bộ kép .srt/.vtt.
+- Thực hiện Nhiệm vụ 3 (Cải thiện giao diện & Trang quản trị Cơ sở dữ liệu): thiết kế mới giao diện Dark Studio cho trang kéo-thả tải video, trình biên tập phụ đề đồng bộ thời gian thực, xây dựng giao diện Quản trị Kho Dự án & Cơ sở dữ liệu (web-php/history.php) xem thống kê/chi tiết các bảng và đồng bộ cập nhật Database tức thời mỗi khi người dùng bấm Lưu chỉnh sửa phụ đề (web-php/save.php).
 - Thiết kế tệp quy tắc kiến trúc AGENTS.md và kỹ năng lập kế hoạch đặc tả spec-driven-planning cho AI Agent của nhóm.
 
 Vai trò trong kiến trúc hệ thống:

@@ -187,7 +187,10 @@
 </head>
 <body>
     <div class="studio-card">
-        <span class="badge-top">Subtitle Studio AI • Nhóm 11</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+            <span class="badge-top" style="margin-bottom:0;">Subtitle Studio AI • Nhóm 11</span>
+            <a href="history.php" style="color:#93c5fd;text-decoration:none;font-size:13.5px;font-weight:600;background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.35);padding:6px 14px;border-radius:999px;">🗄️ Kho Dự Án &amp; Cơ Sở Dữ Liệu</a>
+        </div>
         <h1>Tạo Phụ Đề Tiếng Việt Đa Ngôn Ngữ Tự Động</h1>
         <p class="subtitle">
             Hỗ trợ lọc tạp âm đa ngôn ngữ pha trộn (Anh • Việt • Pháp...), nhận diện giọng đọc nhanh/níu từ

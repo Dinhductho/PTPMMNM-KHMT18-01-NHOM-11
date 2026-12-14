@@ -20,7 +20,7 @@
   - Khắc phục hạn chế khóa cứng 1 ngôn ngữ cho cả video: phân tích dấu câu và từ vựng đặc trưng trên từng đoạn thoại để nhận diện chính xác câu tiếng Việt, tiếng Anh, tiếng Pháp... pha trộn trong cùng một video; giữ nguyên câu gốc tiếng Việt và chỉ đưa các câu ngoại ngữ đi dịch sang tiếng Việt.
 - **Nhiệm vụ 3 — Cải thiện giao diện người dùng (`web-php/index.php`, `web-php/editor.php`)**:
   - Thiết kế lại giao diện tối (Dark Studio Theme) hiện đại: vùng kéo-thả video có hiển thị dung lượng tệp, bảng bật/tắt 3 chế độ thông minh và thanh tiến trình động.
-  - Nâng cấp trình biên tập 2 cột: tự động tô sáng dòng phụ đề đang phát trên video, gắn huy hiệu màu trực quan cho dòng `♪ Âm nhạc` và `🐾 Tiếng động vật`, hỗ trợ tìm kiếm nhanh, thêm/xóa câu phụ đề và thông báo trạng thái lưu đồng bộ `.srt`/`.vtt`.
+  - Nâng cấp trình biên tập 2 cột: tự động tô sáng dòng phụ đề đang phát trên video, gắn huy hiệu màu trực quan cho dòng `♪ Âm nhạc` và `🐾 Tiếng động vật`, hỗ trợ tìm kiếm nhanh, thêm/xóa câu phụ đề, xây dựng trang **Quản trị Cơ sở dữ liệu & Lịch sử dự án (`web-php/history.php`)** và đồng bộ cập nhật Database tức thời từ `web-php/save.php`.
 - **Hệ thống Kỹ năng AI Agent (`AGENTS.md`, `.agents/skills/spec-driven-planning/`)**: Thiết kế quy tắc kiến trúc chung và kỹ năng lập đặc tả trước khi lập trình.
 
 ## 3. Vai trò trong kiến trúc hệ thống
