@@ -24,19 +24,27 @@ if (!file_exists($srtPath) || !file_exists($uploadDir . "{$id}.vtt")) {
     die("Không tìm thấy dữ liệu phụ đề.");
 }
 $srtLines = [];
+$syncCues = [];
 $count = min(count($times), count($texts));
 $seqIndex = 1;
-$srtTimePattern = '/^\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}$/';
+$srtTimePattern = '/^(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})$/';
 
 for ($i = 0; $i < $count; $i++) {
     $time = trim((string) $times[$i]);
     $text = trim((string) $texts[$i]);
     if ($time !== '' && $text !== '') {
-        if (!preg_match($srtTimePattern, $time)) {
+        if (!preg_match($srtTimePattern, $time, $tMatch)) {
             http_response_code(400);
             die("Định dạng thời gian SRT không hợp lệ ở dòng #" . ($i + 1));
         }
-        $srtLines[] = $seqIndex . "\n" . $time . "\n" . str_replace("\r\n", "\n", $text);
+        $cleanText = str_replace("\r\n", "\n", $text);
+        $srtLines[] = $seqIndex . "\n" . $time . "\n" . $cleanText;
+        $syncCues[] = [
+            'cue_index' => $seqIndex,
+            'start_time' => $tMatch[1],
+            'end_time' => $tMatch[2],
+            'content_vi' => $cleanText,
+        ];
         $seqIndex++;
     }
 }
@@ -69,6 +77,20 @@ $newVttContent = "WEBVTT\n\n" . implode("\n\n", $cues) . "\n";
 if (file_put_contents($uploadDir . "{$id}.vtt", $newVttContent) === false) {
     http_response_code(500);
     die("Không thể cập nhật file VTT.");
+}
+
+$syncPayload = json_encode(['file_ext' => $ext, 'cues' => $syncCues], JSON_UNESCAPED_UNICODE);
+if ($syncPayload !== false) {
+    $syncCtx = stream_context_create([
+        'http' => [
+            'method' => 'POST',
+            'header' => "Content-Type: application/json\r\n",
+            'content' => $syncPayload,
+            'timeout' => 3,
+            'ignore_errors' => true,
+        ],
+    ]);
+    @file_get_contents('http://127.0.0.1:8000/projects/' . rawurlencode($id) . '/sync', false, $syncCtx);
 }
 
 header('Location: editor.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode($ext) . '&saved=1');
