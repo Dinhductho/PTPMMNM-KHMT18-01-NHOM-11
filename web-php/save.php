@@ -71,5 +71,5 @@ if (file_put_contents($uploadDir . "{$id}.vtt", $newVttContent) === false) {
     die("Không thể cập nhật file VTT.");
 }
 
-header('Location: editor.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode($ext));
+header('Location: editor.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode($ext) . '&saved=1');
 exit;
