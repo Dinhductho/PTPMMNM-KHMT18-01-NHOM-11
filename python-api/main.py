@@ -192,16 +192,20 @@ def get_model() -> WhisperModel:
 
 
 def format_time(seconds: float) -> str:
-    h = int(seconds // 3600)
-    m = int((seconds % 3600) // 60)
-    s = int(seconds % 60)
-    ms = int((seconds - int(seconds)) * 1000)
-    return f"{h:02}:{m:02}:{s:02},{ms:03}"
+    total_ms = max(0, int(round(seconds * 1000)))
+    h, rem_ms = divmod(total_ms, 3_600_000)
+    m, rem_ms = divmod(rem_ms, 60_000)
+    s, ms = divmod(rem_ms, 1_000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
 @app.post("/generate")
 def generate_subtitle(req: VideoRequest):
+    uploads_root = (WEB_ROOT / "uploads").resolve()
     video_path = Path(req.video_path).resolve()
+
+    if not video_path.is_relative_to(uploads_root):
+        return {"status": "error", "message": "Đường dẫn video không hợp lệ"}
 
     if not video_path.is_file():
         return {"status": "error", "message": "Không tìm thấy file video"}
