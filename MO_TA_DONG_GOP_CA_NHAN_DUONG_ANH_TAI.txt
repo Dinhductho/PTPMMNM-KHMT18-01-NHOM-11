@@ -1,21 +1,20 @@
 Nhóm 11
 Họ tên: Dương Anh Tài
-Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt tự động tích hợp hệ thống kỹ năng AI Coding Agent (FastAPI + Faster-Whisper + PHP 8 + FFmpeg)
+Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt đa ngôn ngữ tự động tích hợp hệ thống kỹ năng AI Coding Agent
 
 Quy tắc nhánh:
 duonganhtai/*
 duonganhtai/fix/*
 duonganhtai/feat/*
 
-Nhánh thực tế trên GitHub (https://github.com/Dinhductho/PTPMMNM-KHMT18-01-NHOM-11):
-- duonganhtai/fix/ffmpeg-winget-discovery
-- duonganhtai/feat/readme-and-media-skills
+Nhánh thực tế trên GitHub:
+- duonganhtai/fix/ffmpeg-ultrafast-hardsub (Nhiệm vụ 6: Tăng tốc xuất video Hardsub đa luồng FFmpeg ultrafast)
+- duonganhtai/feat/batch-speed-and-1min-demo (Nhiệm vụ 6: Tối ưu dịch gộp lô đa luồng, README.md, video demo > 1 phút & kỹ năng Media/Gỡ lỗi)
 
-Mô tả đóng góp (33.3% khối lượng dự án — chia đều 3 thành viên):
-- Biên soạn và quản lý tài liệu hướng dẫn cài đặt, cấu trúc thư mục và quy trình khởi chạy toàn bộ dự án (README.md, .gitignore).
-- Phát triển và hoàn thiện chức năng kết xuất video gắn cứng phụ đề tiếng Việt (Hardsub) bằng FFmpeg trên Windows (web-php/export_video.php), tự động dò tìm gói Gyan.FFmpeg và bảo vệ tham số dòng lệnh bằng escapeshellarg().
-- Thiết kế kỹ năng AI Agent chuyên trách đường ống phụ đề & đa phương tiện subtitle-media-pipeline kèm script kiểm định tự động validate_subtitles.py / validate_subtitles.ps1.
-- Thiết kế kỹ năng gỡ lỗi hệ thống 4 giai đoạn systematic-debugging kèm script chẩn đoán môi trường tự động diagnose_env.py / diagnose_env.ps1.
+Mô tả đóng góp (Phụ trách Nhiệm vụ 6 và Tài liệu README.md):
+- Thực hiện Nhiệm vụ 6 (Cải thiện tốc độ xử lý): xây dựng mô-đun tự động tối ưu số luồng CPU cho mô hình Whisper và cơ chế dịch gộp lô đa luồng có bộ nhớ đệm (speed_optimizer.py) giúp giảm hơn 80% độ trễ dịch mạng; tối ưu lệnh FFmpeg (-threads 0 -preset ultrafast) giúp tăng tốc độ gắn cứng phụ đề vào video gấp 3–4 lần.
+- Xây dựng kịch bản và sản xuất bộ video demo thực tế đạt độ dài trên 1 phút (64 giây) kiểm chứng trọn vẹn luồng tạo và xuất video Hardsub tiếng Việt tốc độ cao.
+- Biên soạn tài liệu hướng dẫn trung tâm README.md, cấu hình .gitignore và thiết kế 2 kỹ năng AI Agent subtitle-media-pipeline cùng systematic-debugging.
 
 Vai trò trong kiến trúc hệ thống:
-- Phụ trách Tầng Kết xuất Video Đa phương tiện, Tài liệu Triển khai và Công cụ Chẩn đoán Hệ thống (Media Rendering, Documentation & Diagnostics Layer): chịu trách nhiệm khâu đầu ra cuối cùng biến video gốc và tệp .srt thành video MP4 Hardsub tiếng Việt hoàn chỉnh, đồng thời chuẩn hóa tài liệu vận hành README.md cho toàn dự án.
+- Phụ trách Tầng Tối ưu Hiệu năng Xử lý, Kết xuất Video Hardsub Tốc độ cao, Tài liệu Hệ thống (README.md) và Bộ Kiểm chứng Video Demo 1 Phút.

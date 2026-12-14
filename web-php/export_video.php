@@ -34,10 +34,10 @@ $srtName = basename($srtFile);
 $outputName = basename($outputVideo);
 
 chdir($uploadDir);
-$command = escapeshellarg($ffmpegPath) . ' -y -i '
+$command = escapeshellarg($ffmpegPath) . ' -y -threads 0 -i '
     . escapeshellarg($inputName)
     . ' -vf ' . escapeshellarg('subtitles=' . $srtName)
-    . ' -c:a copy '
+    . ' -c:v libx264 -preset ultrafast -crf 23 -c:a copy '
     . escapeshellarg($outputName)
     . ' 2>&1';
 
