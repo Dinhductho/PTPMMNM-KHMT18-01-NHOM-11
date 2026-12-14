@@ -159,12 +159,46 @@ def run_app() -> None:
         stop_processes(processes)
 
 
+try:
+    from multilingual_noise import (
+        denoise_mixed_audio,
+        detect_segment_language,
+        needs_vietnamese_translation,
+    )
+except ImportError:
+    denoise_mixed_audio = None
+    detect_segment_language = None
+    needs_vietnamese_translation = None
+
+try:
+    from speech_accuracy_events import (
+        RefinedCue,
+        detect_acoustic_events_in_gaps,
+        get_accurate_whisper_kwargs,
+        refine_and_split_segments,
+    )
+except ImportError:
+    RefinedCue = None
+    detect_acoustic_events_in_gaps = None
+    get_accurate_whisper_kwargs = None
+    refine_and_split_segments = None
+
+try:
+    from speed_optimizer import get_optimal_cpu_workers, translate_batch_fast
+except ImportError:
+    get_optimal_cpu_workers = None
+    translate_batch_fast = None
+
+
 app = FastAPI()
 model: WhisperModel | None = None
 
 
 class VideoRequest(BaseModel):
     video_path: str
+    denoise: bool = True
+    detect_events: bool = True
+    fast_mode: bool = True
 
 
 @app.get("/")
@@ -187,7 +221,17 @@ def health():
 def get_model() -> WhisperModel:
     global model
     if model is None:
-        model = WhisperModel("small", device="cpu", compute_type="int8")
+        if get_optimal_cpu_workers is not None:
+            cpu_threads, num_workers = get_optimal_cpu_workers()
+            model = WhisperModel(
+                "small",
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=cpu_threads,
+                num_workers=num_workers,
+            )
+        else:
+            model = WhisperModel("small", device="cpu", compute_type="int8")
     return model
 
 
@@ -234,6 +278,7 @@ def translate_to_vietnamese(
 
 @app.post("/generate")
 def generate_subtitle(req: VideoRequest):
+    started_at = time.monotonic()
     uploads_root = (WEB_ROOT / "uploads").resolve()
     video_path = Path(req.video_path).resolve()
 
@@ -243,22 +288,78 @@ def generate_subtitle(req: VideoRequest):
     if not video_path.is_file():
         return {"status": "error", "message": "Không tìm thấy file video"}
 
+    cleaned_wav: Path | None = None
     try:
-        segments, info = get_model().transcribe(str(video_path), beam_size=5)
-        detected_lang = info.language
-        srt_path = video_path.with_suffix(".srt")
+        # [Nhiem vu 5 - Dinh Duc Tho] Loc tap am nen da ngon ngu truoc khi dua vao Whisper
+        if req.denoise and denoise_mixed_audio is not None:
+            cleaned_wav = denoise_mixed_audio(video_path)
+        audio_input = str(cleaned_wav) if cleaned_wav is not None else str(video_path)
+
+        # [Nhiem vu 1 - Van Dinh Ninh & Nhiem vu 6 - Duong Anh Tai] Cau hinh Whisper chinh xac + toc do cao
+        if get_accurate_whisper_kwargs is not None:
+            whisper_kwargs = get_accurate_whisper_kwargs()
+            if req.fast_mode:
+                whisper_kwargs["beam_size"] = 2
+                whisper_kwargs["best_of"] = 2
+        else:
+            whisper_kwargs = {"beam_size": 2 if req.fast_mode else 5}
+
+        segments_iter, info = get_model().transcribe(audio_input, **whisper_kwargs)
+        raw_segments = list(segments_iter)
+        detected_lang = getattr(info, "language", "auto") or "auto"
+
+        # [Nhiem vu 1 & 2 - Van Dinh Ninh] Tach cau doc nhanh/niu tu & gan nhan [Am nhac] / [Tieng dong vat]
+        if refine_and_split_segments is not None:
+            cues = refine_and_split_segments(raw_segments)
+            if req.detect_events and detect_acoustic_events_in_gaps is not None:
+                cues = detect_acoustic_events_in_gaps(str(video_path), cues)
+        else:
+            cues = [
+                type("Cue", (), {"start": s.start, "end": s.end, "text": s.text.strip(), "is_audio_event": False})()
+                for s in raw_segments
+                if s.text.strip()
+            ]
+
+        # [Nhiem vu 5 - Dinh Duc Tho] Nhan dien ngon ngu tung cau (Anh - Viet - Phap...)
         translator = GoogleTranslator(source="auto", target="vi")
+        to_translate: list[tuple[int, str, str]] = []
+        detected_langs_set: set[str] = set()
+        final_texts: list[str] = []
 
+        for idx, cue in enumerate(cues):
+            txt = cue.text.strip()
+            final_texts.append(txt)
+            if getattr(cue, "is_audio_event", False):
+                continue
+
+            if detect_segment_language is not None and needs_vietnamese_translation is not None:
+                seg_lang = detect_segment_language(txt, default_lang=detected_lang)
+                detected_langs_set.add(seg_lang)
+                if needs_vietnamese_translation(txt, seg_lang):
+                    to_translate.append((idx, txt, seg_lang))
+            elif detected_lang != "vi" and txt:
+                detected_langs_set.add(detected_lang)
+                to_translate.append((idx, txt, detected_lang))
+
+        # [Nhiem vu 6 - Duong Anh Tai] Dich gop lo da luong toc do cao
+        if to_translate:
+            if translate_batch_fast is not None and req.fast_mode:
+                translated_map = translate_batch_fast(
+                    to_translate,
+                    lambda t, lang: translate_to_vietnamese(t, lang, translator),
+                )
+                for idx, trans_txt in translated_map.items():
+                    final_texts[idx] = trans_txt
+            else:
+                for idx, txt, lang in to_translate:
+                    final_texts[idx] = translate_to_vietnamese(txt, lang, translator)
+
+        srt_path = video_path.with_suffix(".srt")
         with srt_path.open("w", encoding="utf-8") as srt_file:
-            for index, segment in enumerate(segments, start=1):
-                text = segment.text.strip()
-
-                if detected_lang != "vi" and text:
-                    text = translate_to_vietnamese(text, detected_lang, translator)
-
+            for index, (cue, text) in enumerate(zip(cues, final_texts), start=1):
                 srt_file.write(
                     f"{index}\n"
-                    f"{format_time(segment.start)} --> {format_time(segment.end)}\n"
+                    f"{format_time(cue.start)} --> {format_time(cue.end)}\n"
                     f"{text}\n\n"
                 )
     except Exception as error:
@@ -266,10 +367,17 @@ def generate_subtitle(req: VideoRequest):
             "status": "error",
             "message": f"Không thể xử lý video: {error}",
         }
+    finally:
+        if cleaned_wav is not None:
+            cleaned_wav.unlink(missing_ok=True)
 
+    elapsed_sec = round(time.monotonic() - started_at, 2)
+    langs_summary = ",".join(sorted(detected_langs_set)) if detected_langs_set else detected_lang
     return {
         "status": "success",
         "language": detected_lang,
+        "detected_languages": langs_summary,
+        "elapsed_sec": elapsed_sec,
         "srt_path": str(srt_path),
     }
 

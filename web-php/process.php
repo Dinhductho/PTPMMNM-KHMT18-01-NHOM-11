@@ -34,7 +34,12 @@ if (!move_uploaded_file($_FILES['video']['tmp_name'], $videoFullPath)) {
     die("Không thể lưu video.");
 }
 
-$payload = json_encode(['video_path' => $videoFullPath], JSON_UNESCAPED_SLASHES);
+$payload = json_encode([
+    'video_path' => $videoFullPath,
+    'denoise' => isset($_POST['denoise']),
+    'detect_events' => isset($_POST['detect_events']),
+    'fast_mode' => isset($_POST['fast_mode']),
+], JSON_UNESCAPED_SLASHES);
 if ($payload === false) {
     unlink($videoFullPath);
     die("Không thể tạo dữ liệu gửi tới Python API.");
@@ -89,5 +94,7 @@ if (file_put_contents($uploadDir . $baseName . '.vtt', $vttContent) === false) {
     die("Không thể lưu file phụ đề VTT.");
 }
 
-header('Location: editor.php?id=' . rawurlencode($baseName) . '&ext=' . rawurlencode($ext));
+$langsParam = rawurlencode((string) ($result['detected_languages'] ?? $result['language'] ?? 'auto'));
+$elapsedParam = rawurlencode((string) ($result['elapsed_sec'] ?? ''));
+header('Location: editor.php?id=' . rawurlencode($baseName) . '&ext=' . rawurlencode($ext) . '&langs=' . $langsParam . '&elapsed=' . $elapsedParam);
 exit;
