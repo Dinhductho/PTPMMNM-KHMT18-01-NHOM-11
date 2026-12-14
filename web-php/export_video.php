@@ -44,6 +44,20 @@ $command = escapeshellarg($ffmpegPath) . ' -y -threads 0 -i '
 exec($command, $output, $returnCode);
 
 if ($returnCode === 0 && file_exists($outputVideo)) {
+    $logPayload = json_encode(['output_file' => basename($outputVideo)], JSON_UNESCAPED_SLASHES);
+    if ($logPayload !== false) {
+        $logCtx = stream_context_create([
+            'http' => [
+                'method' => 'POST',
+                'header' => "Content-Type: application/json\r\n",
+                'content' => $logPayload,
+                'timeout' => 2,
+                'ignore_errors' => true,
+            ],
+        ]);
+        @file_get_contents('http://127.0.0.1:8000/projects/' . rawurlencode($id) . '/export-log', false, $logCtx);
+    }
+
     header('Content-Type: video/mp4');
     header('Content-Disposition: attachment; filename="' . basename($outputVideo) . '"');
     header('Content-Length: ' . (string) filesize($outputVideo));
