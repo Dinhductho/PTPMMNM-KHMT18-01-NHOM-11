@@ -1,0 +1,21 @@
+Nhóm 11
+Họ tên: Đinh Đức Thọ
+Đề tài: Subtitle App — Ứng dụng Web tạo, chỉnh sửa và xuất video phụ đề tiếng Việt tự động tích hợp hệ thống kỹ năng AI Coding Agent (FastAPI + Faster-Whisper + PHP 8 + FFmpeg)
+
+Quy tắc nhánh:
+ducthopv/*
+ducthopv/fix/*
+ducthopv/feat/*
+
+Nhánh thực tế trên GitHub (https://github.com/Dinhductho/PTPMMNM-KHMT18-01-NHOM-11):
+- ducthopv/fix/srt-sequential-index
+- ducthopv/feat/subtitle-editor-and-skills
+
+Mô tả đóng góp (33.3% khối lượng dự án — chia đều 3 thành viên):
+- Phát triển giao diện tải video đầu vào (web-php/index.php) hỗ trợ lọc các định dạng mp4, mkv, avi, mov, webm và hiển thị trạng thái chờ xử lý.
+- Xây dựng giao diện trình phát HTML5 <video> tích hợp <track> WebVTT tiếng Việt song song với bảng chỉnh sửa mốc thời gian/nội dung phụ đề và tính năng bấm vào câu phụ đề để tua nhanh video (web-php/editor.php).
+- Xây dựng chức năng kiểm tra hợp lệ mốc thời gian, đánh số thứ tự liên tục và lưu đồng bộ kép cả hai định dạng .srt (dấu phẩy phần nghìn giây) và .vtt (chuẩn WEBVTT dấu chấm phần nghìn giây) tại web-php/save.php, bọc htmlspecialchars chống lỗi XSS.
+- Thiết kế quy tắc điều phối AGENTS.md và kỹ năng lập kế hoạch đặc tả spec-driven-planning cho AI Agent của nhóm.
+
+Vai trò trong kiến trúc hệ thống:
+- Phụ trách Tầng Giao diện Người dùng, Trình biên tập Phụ đề Web và Kỹ năng Đặc tả AI Agent (Presentation, Subtitle Editor & Spec Planning Layer): quản lý trải nghiệm người dùng từ khâu chọn video tải lên, xem trước phụ đề trực tiếp trên trình duyệt đến khâu chỉnh sửa và đảm bảo tính nhất quán dữ liệu giữa cặp tệp .srt/.vtt.

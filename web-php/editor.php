@@ -1,12 +1,13 @@
 <?php
 declare(strict_types=1);
 
+$allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm'];
 $id = preg_replace('/[^a-zA-Z0-9_]/', '', $_GET['id'] ?? '');
 $ext = preg_replace('/[^a-zA-Z0-9]/', '', strtolower($_GET['ext'] ?? 'mp4'));
 $srtFile = __DIR__ . "/uploads/{$id}.srt";
 $videoFile = __DIR__ . "/uploads/{$id}.{$ext}";
 
-if ($id === '' || !file_exists($srtFile) || !file_exists($videoFile)) {
+if ($id === '' || !in_array($ext, $allowedExtensions, true) || !file_exists($srtFile) || !file_exists($videoFile)) {
     http_response_code(404);
     die("Không tìm thấy dữ liệu phụ đề.");
 }
