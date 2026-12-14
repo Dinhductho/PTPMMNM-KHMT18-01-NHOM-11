@@ -20,7 +20,7 @@
   - Thay thế cơ chế gọi mạng dịch từng câu tuần tự bằng thuật toán **dịch gộp lô song song đa luồng (`ThreadPoolExecutor`) kết hợp bộ nhớ đệm (`Translation Cache`)**, giảm hơn 80% thời gian chờ dịch mạng cho video dài.
   - Tăng tốc kết xuất video Hardsub trong `export_video.php` gấp 3–4 lần nhờ cờ `-threads 0 -c:v libx264 -preset ultrafast -c:a copy`.
 - **Xây dựng Video Demo dài trên 1 phút & Tài liệu Hệ thống (`README.md`, `demo-evidence/`)**:
-  - Biên soạn `README.md` và xây dựng bộ video kiểm chứng thực tế dài **64 giây (> 1 phút)** tích hợp đủ giọng đọc nhanh, đoạn nhạc nền, hội thoại pha trộn đa ngôn ngữ và tiếng động vật, xuất thành công video MP4 Hardsub tiếng Việt.
+  - Biên soạn `README.md`, thiết kế **Lược đồ Cơ sở dữ liệu quan hệ 3 bảng (`database/schema.sql`: `videos`, `subtitle_cues`, `export_history`)**, tài liệu sơ đồ ERD (`docs/DATABASE_DESIGN.md`), tích hợp ghi nhận lịch sử xuất Hardsub vào Database và xây dựng bộ video kiểm chứng thực tế dài **64 giây (> 1 phút)**.
 - **Hệ thống Kỹ năng AI Agent**: Thiết kế `subtitle-media-pipeline` (kèm công cụ kiểm định `.srt`/`.vtt`) và `systematic-debugging` (kèm công cụ chẩn đoán môi trường).
 
 ## 3. Vai trò trong kiến trúc hệ thống

@@ -4,8 +4,9 @@
 
 ## Cấu trúc
 
-- `python-api/main.py`: API nhận diện giọng nói và dịch sang tiếng Việt.
-- `web-php/`: giao diện tải video, chỉnh sửa, lưu và xuất Hardsub.
+- `python-api/main.py`: API nhận diện giọng nói, dịch sang tiếng Việt và quản trị Database REST API.
+- `python-api/db.py` & `database/schema.sql`: Tầng cơ sở dữ liệu quan hệ SQLite 3 bảng (`videos`, `subtitle_cues`, `export_history`).
+- `web-php/`: giao diện tải video, chỉnh sửa, lưu đồng bộ `.srt`/`.vtt`, quản lý kho dự án (`history.php`) và xuất Hardsub.
 - `web-php/uploads/`: nơi lưu video và file phụ đề.
 
 ## Yêu cầu
