@@ -1,0 +1,54 @@
+<?php
+declare(strict_types=1);
+
+$id = preg_replace('/[^a-zA-Z0-9_]/', '', $_GET['id'] ?? '');
+$ext = preg_replace('/[^a-zA-Z0-9]/', '', strtolower($_GET['ext'] ?? 'mp4'));
+$uploadDir = __DIR__ . '/uploads/';
+$inputVideo = $uploadDir . $id . '.' . $ext;
+$srtFile = $uploadDir . $id . '.srt';
+$outputVideo = $uploadDir . $id . '_subbed.mp4';
+
+if ($id === '' || !file_exists($inputVideo) || !file_exists($srtFile)) {
+    http_response_code(404);
+    die("Thiếu file nguồn để xuất video.");
+}
+
+$ffmpegPath = trim((string) shell_exec('where.exe ffmpeg 2>NUL'));
+if ($ffmpegPath === '') {
+    $localAppData = getenv('LOCALAPPDATA');
+    $matches = $localAppData
+        ? glob($localAppData . '\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_*\\ffmpeg-*\\bin\\ffmpeg.exe')
+        : [];
+    $ffmpegPath = $matches[0] ?? '';
+}
+if ($ffmpegPath === '') {
+    die("Không tìm thấy FFmpeg trong PATH.");
+}
+
+$inputName = basename($inputVideo);
+$srtName = basename($srtFile);
+$outputName = basename($outputVideo);
+
+chdir($uploadDir);
+$command = escapeshellarg($ffmpegPath) . ' -y -i '
+    . escapeshellarg($inputName)
+    . ' -vf ' . escapeshellarg('subtitles=' . $srtName)
+    . ' -c:a copy '
+    . escapeshellarg($outputName)
+    . ' 2>&1';
+
+exec($command, $output, $returnCode);
+
+if ($returnCode === 0 && file_exists($outputVideo)) {
+    header('Content-Type: video/mp4');
+    header('Content-Disposition: attachment; filename="' . basename($outputVideo) . '"');
+    header('Content-Length: ' . (string) filesize($outputVideo));
+    header('Cache-Control: no-store');
+    readfile($outputVideo);
+    exit;
+}
+
+http_response_code(500);
+echo "Lỗi FFmpeg khi gắn phụ đề:<br><pre>"
+    . htmlspecialchars(implode("\n", $output))
+    . "</pre>";
