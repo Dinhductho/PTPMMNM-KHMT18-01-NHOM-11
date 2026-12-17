@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,17 +12,28 @@ from speech_accuracy_events import (
     normalize_fast_or_slurred_text,
     refine_and_split_segments,
 )
-from speed_optimizer import get_optimal_cpu_workers, translate_batch_fast
+from speed_optimizer import (
+    benchmark_batch_speedup,
+    clear_translation_cache,
+    get_optimal_cpu_workers,
+    get_translation_cache_stats,
+    translate_batch_fast,
+)
 
 
 class SubtitleApiTddTests(unittest.TestCase):
+    def setUp(self):
+        clear_translation_cache()
+
     def test_format_time_handles_ieee754_float_rounding(self):
+        """[subtitle-media-pipeline] Chống sai số dấu phẩy động IEEE-754 khi tính mili-giây."""
         self.assertEqual(main.format_time(0.0), "00:00:00,000")
         self.assertEqual(main.format_time(2.505), "00:00:02,505")
         self.assertEqual(main.format_time(1.9999), "00:00:02,000")
         self.assertEqual(main.format_time(3661.125), "01:01:01,125")
 
     def test_generate_rejects_path_outside_uploads_directory(self):
+        """[security-and-code-review] Chống Path Traversal ngoài web-php/uploads."""
         with tempfile.TemporaryDirectory() as outside_dir:
             outside_video = Path(outside_dir) / "secret.mp4"
             outside_video.write_bytes(b"fake-video-content")
@@ -32,7 +44,7 @@ class SubtitleApiTddTests(unittest.TestCase):
             self.assertIn("không hợp lệ", result["message"].lower())
 
     def test_task1_fast_and_slurred_speech_normalization_and_splitting(self):
-        """[Nhiem vu 1 - Van Dinh Ninh] Xu ly doc niu/lap tu va tach cau doc nhanh theo word_timestamps."""
+        """[Nhiệm vụ 1 - Văn Đình Ninh] Xử lý đọc níu/lặp từ và tách câu đọc nhanh theo word_timestamps."""
         self.assertEqual(
             normalize_fast_or_slurred_text("uh um hello hello everyone , welcome"),
             "hello everyone, welcome",
@@ -52,7 +64,7 @@ class SubtitleApiTddTests(unittest.TestCase):
         self.assertGreaterEqual(len(cues), 2)
 
     def test_task2_music_and_animal_sound_event_tagging(self):
-        """[Nhiem vu 2 - Van Dinh Ninh] Nhan dien Am nhac va Tieng dong vat xuat ra van ban nhan."""
+        """[Nhiệm vụ 2 - Văn Đình Ninh] Nhận diện Âm nhạc và Tiếng động vật xuất ra văn bản nhãn."""
         self.assertEqual(classify_audio_event("[Music]"), "♪ [Âm nhạc] ♪")
         self.assertEqual(classify_audio_event("♪ ♫"), "♪ [Âm nhạc] ♪")
         self.assertEqual(
@@ -65,7 +77,7 @@ class SubtitleApiTddTests(unittest.TestCase):
         )
 
     def test_task5_multilingual_code_switching_detection(self):
-        """[Nhiem vu 5 - Dinh Duc Tho] Phan loai ngon ngu tung cau Anh - Viet - Phap pha tron."""
+        """[Nhiệm vụ 5 - Đinh Đức Thọ] Phân loại ngôn ngữ từng câu Anh - Việt - Pháp pha trộn."""
         self.assertEqual(
             detect_segment_language("Xin chào các bạn trong dự án phụ đề tiếng Việt"),
             "vi",
@@ -83,20 +95,110 @@ class SubtitleApiTddTests(unittest.TestCase):
         self.assertTrue(needs_vietnamese_translation("Bonjour à tous", "fr"))
 
     def test_task6_fast_batch_translation_and_cpu_workers(self):
-        """[Nhiem vu 6 - Duong Anh Tai] Gop lo dich da luong toc do cao."""
-        cpu_threads, num_workers = get_optimal_cpu_workers()
-        self.assertGreaterEqual(cpu_threads, 2)
-        self.assertGreaterEqual(num_workers, 1)
+        """[Nhiệm vụ 6 - Dương Anh Tài] Tự động tính luồng CPU Whisper và gộp lô dịch đa luồng."""
+        self.assertEqual(get_optimal_cpu_workers(logical_cores=2), (2, 1))
+        self.assertEqual(get_optimal_cpu_workers(logical_cores=6), (6, 2))
+        self.assertEqual(get_optimal_cpu_workers(logical_cores=16), (8, 2))
+
+        with patch.dict(
+            os.environ,
+            {"WHISPER_CPU_THREADS": "4", "WHISPER_NUM_WORKERS": "3"},
+            clear=False,
+        ):
+            self.assertEqual(get_optimal_cpu_workers(logical_cores=12), (4, 3))
 
         items = [
             (0, "Hello world", "en"),
             (2, "Bonjour merci", "fr"),
+            (5, "Hello world", "en"),  # Câu trùng lặp trong cùng video
         ]
-        out = translate_batch_fast(
-            items, lambda txt, lang: f"[VI:{lang}] {txt}"
+        call_count = 0
+
+        def fake_translate(txt: str, lang: str) -> str:
+            nonlocal call_count
+            call_count += 1
+            return " ||| ".join(f"[VI:{lang}] {part.strip()}" for part in txt.split("|||"))
+
+        out = translate_batch_fast(items, fake_translate)
+        self.assertEqual(out[0], "[VI:en] Hello world")
+        self.assertEqual(out[5], "[VI:en] Hello world")
+        self.assertEqual(out[2], "[VI:fr] Bonjour merci")
+        # Chỉ tốn 2 lượt gọi (1 cho tiếng Anh, 1 cho tiếng Pháp) nhờ khử trùng lặp in-flight
+        self.assertEqual(call_count, 2)
+
+        # Lần gọi thứ 2 trúng 100% Translation Cache -> 0 lượt gọi mạng mới
+        out_cached = translate_batch_fast(items, fake_translate)
+        self.assertEqual(out_cached, out)
+        self.assertEqual(call_count, 2)
+        stats = get_translation_cache_stats()
+        self.assertGreaterEqual(stats["hits"], 3)
+        self.assertEqual(stats["in_flight_deduped"], 1)
+
+    def test_task6_batch_fallback_when_separator_corrupted(self):
+        """[Nhiệm vụ 6 & systematic-debugging] Tự động fallback dịch từng câu khi mất dấu phân tách '|||'."""
+        items = [
+            (0, "First sentence", "en"),
+            (1, "Second sentence", "en"),
+        ]
+
+        def corrupted_batch_translator(txt: str, lang: str) -> str:
+            if "|||" in txt:
+                return "Bản dịch gộp làm mất ký tự phân tách"
+            return f"VI: {txt}"
+
+        out = translate_batch_fast(items, corrupted_batch_translator, batch_size=4)
+        self.assertEqual(out[0], "VI: First sentence")
+        self.assertEqual(out[1], "VI: Second sentence")
+
+    def test_task6_batch_translation_reduces_network_latency_over_80_percent(self):
+        """[Nhiệm vụ 6 - Dương Anh Tài] Chứng minh giảm > 80% độ trễ dịch mạng so với dịch tuần tự."""
+        report = benchmark_batch_speedup(
+            sample_count=16,
+            simulated_rtt_sec=0.015,
+            batch_size=8,
+            max_workers=4,
         )
-        self.assertIn("Hello world", out[0])
-        self.assertIn("Bonjour merci", out[2])
+        self.assertGreaterEqual(report["latency_reduction_percent"], 80.0)
+        self.assertLess(report["warm_cache_sec"], report["batch_parallel_sec"])
+
+    @patch("main.MyMemoryTranslator")
+    @patch("main.GoogleTranslator")
+    @patch("main.get_model")
+    def test_generate_falls_back_to_mymemory_when_google_rate_limited(
+        self, mock_get_model, mock_google_cls, mock_mymemory_cls
+    ):
+        """[systematic-debugging] Tự động fallback sang MyMemoryTranslator khi GoogleTranslator bị rate-limit."""
+        fake_segments = [
+            SimpleNamespace(start=0.0, end=3.0, text="Welcome to Group 11", words=None, no_speech_prob=0.05),
+        ]
+        mock_model = MagicMock()
+        mock_model.transcribe.return_value = (fake_segments, SimpleNamespace(language="en"))
+        mock_get_model.return_value = mock_model
+
+        mock_google = MagicMock()
+        mock_google.translate.side_effect = RuntimeError("TooManyRequests 429")
+        mock_google_cls.return_value = mock_google
+
+        mock_mymemory = MagicMock()
+        mock_mymemory.translate.return_value = "Chào mừng đến với Nhóm 11"
+        mock_mymemory_cls.return_value = mock_mymemory
+
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        test_video = uploads_dir / "vid_tdd_fallback.mp4"
+        test_video.write_bytes(b"fake-mp4-data")
+        test_srt = test_video.with_suffix(".srt")
+
+        try:
+            result = main.generate_subtitle(
+                main.VideoRequest(video_path=str(test_video), denoise=False, detect_events=False)
+            )
+            self.assertEqual(result["status"], "success")
+            srt_text = test_srt.read_text(encoding="utf-8")
+            self.assertIn("Chào mừng đến với Nhóm 11", srt_text)
+        finally:
+            test_video.unlink(missing_ok=True)
+            test_srt.unlink(missing_ok=True)
 
     @patch("main.GoogleTranslator")
     @patch("main.get_model")
