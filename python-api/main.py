@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 API_ROOT = Path(__file__).resolve().parent
@@ -24,9 +25,18 @@ if __name__ == "__main__" and VENV_PYTHON.is_file():
         )
 
 from fastapi import FastAPI
-from faster_whisper import WhisperModel
-from deep_translator import GoogleTranslator, MyMemoryTranslator
 from pydantic import BaseModel
+
+try:
+    from faster_whisper import WhisperModel
+except ImportError:
+    WhisperModel = None  # type: ignore[assignment,misc]
+
+try:
+    from deep_translator import GoogleTranslator, MyMemoryTranslator
+except ImportError:
+    GoogleTranslator = None  # type: ignore[assignment,misc]
+    MyMemoryTranslator = None  # type: ignore[assignment,misc]
 
 
 API_URL = "http://127.0.0.1:8000"
@@ -191,7 +201,7 @@ except ImportError:
 
 
 app = FastAPI()
-model: WhisperModel | None = None
+model: Any = None
 
 
 class VideoRequest(BaseModel):
@@ -218,9 +228,13 @@ def health():
     return {"status": "ok"}
 
 
-def get_model() -> WhisperModel:
+def get_model() -> Any:
     global model
     if model is None:
+        if WhisperModel is None:
+            raise RuntimeError(
+                "Chưa cài đặt thư viện faster-whisper. Hãy chạy: pip install -r python-api/requirements.txt"
+            )
         if get_optimal_cpu_workers is not None:
             cpu_threads, num_workers = get_optimal_cpu_workers()
             model = WhisperModel(
@@ -256,21 +270,23 @@ MYMEMORY_LOCALE_MAP = {
 
 
 def translate_to_vietnamese(
-    text: str, source_lang: str, google_translator: GoogleTranslator
+    text: str, source_lang: str, google_translator: Any
 ) -> str:
     try:
-        translated = google_translator.translate(text)
-        if translated:
-            return translated
+        if google_translator is not None:
+            translated = google_translator.translate(text)
+            if translated:
+                return translated
     except Exception as google_error:
         print(f"GoogleTranslator failed ({google_error}), trying MyMemoryTranslator...")
         source_locale = MYMEMORY_LOCALE_MAP.get(source_lang, source_lang or "en-US")
         try:
-            fallback = MyMemoryTranslator(
-                source=source_locale, target="vi-VN"
-            ).translate(text)
-            if fallback:
-                return fallback
+            if MyMemoryTranslator is not None:
+                fallback = MyMemoryTranslator(
+                    source=source_locale, target="vi-VN"
+                ).translate(text)
+                if fallback:
+                    return fallback
         except Exception as fallback_error:
             print(f"MyMemoryTranslator fallback failed: {fallback_error}")
     return text
@@ -321,7 +337,11 @@ def generate_subtitle(req: VideoRequest):
             ]
 
         # [Nhiem vu 5 - Dinh Duc Tho] Nhan dien ngon ngu tung cau (Anh - Viet - Phap...)
-        translator = GoogleTranslator(source="auto", target="vi")
+        translator = (
+            GoogleTranslator(source="auto", target="vi")
+            if GoogleTranslator is not None
+            else None
+        )
         to_translate: list[tuple[int, str, str]] = []
         detected_langs_set: set[str] = set()
         final_texts: list[str] = []

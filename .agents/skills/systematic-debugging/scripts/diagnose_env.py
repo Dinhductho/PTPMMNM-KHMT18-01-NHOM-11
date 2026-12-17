@@ -1,4 +1,4 @@
-"""Cong cu chan doan moi truong tu dong cho Subtitle App (FastAPI + PHP + FFmpeg)."""
+"""Cong cu chan doan moi truong & cau hinh hieu nang tu dong cho Subtitle App (FastAPI + PHP + FFmpeg)."""
 
 from __future__ import annotations
 
@@ -51,6 +51,8 @@ def find_ffmpeg_binary() -> str | None:
             matches = list(pkg_dir.glob("Gyan.FFmpeg*/ffmpeg-*/bin/ffmpeg.exe"))
             if matches:
                 return str(matches[0])
+    if Path("C:/ffmpeg/bin/ffmpeg.exe").is_file():
+        return "C:/ffmpeg/bin/ffmpeg.exe"
     return None
 
 
@@ -61,14 +63,26 @@ def main() -> int:
     root = resolve_project_root()
     api_root = root / "python-api"
     web_root = root / "web-php"
+    demo_root = root / "demo-evidence"
     venv_python = api_root / ".venv" / "Scripts" / "python.exe"
+
+    if str(api_root) not in sys.path:
+        sys.path.insert(0, str(api_root))
 
     print("=== CHAN DOAN MOI TRUONG SUBTITLE APP ===")
     print(f"Project Root : {root}")
     print(f"Active Python: {sys.executable} (v{sys.version.split()[0]})")
     print(f"Venv Python  : {'[CO] ' + str(venv_python) if venv_python.is_file() else '[CHUA TAO] ' + str(venv_python)}")
 
-    print("\n--- 1. Kiem tra thu vien Python (trong interpreter hien tai) ---")
+    try:
+        from speed_optimizer import get_optimal_cpu_workers
+
+        cpu_threads, num_workers = get_optimal_cpu_workers()
+        print(f"CPU Optimizer: [OK] os.cpu_count()={os.cpu_count()} -> Whisper(cpu_threads={cpu_threads}, num_workers={num_workers})")
+    except Exception as exc:
+        print(f"CPU Optimizer: [WARN] Khong nap duoc speed_optimizer ({exc})")
+
+    print("\n--- 1. Kiem tra thu vien & mo-dun Python ---")
     required_modules = [
         ("fastapi", "fastapi"),
         ("uvicorn", "uvicorn"),
@@ -76,6 +90,9 @@ def main() -> int:
         ("av", "av"),
         ("deep-translator", "deep_translator"),
         ("pydantic", "pydantic"),
+        ("speed_optimizer (Task 6)", "speed_optimizer"),
+        ("multilingual_noise (Task 5)", "multilingual_noise"),
+        ("speech_accuracy_events (Task 1&2)", "speech_accuracy_events"),
     ]
     for pkg_name, mod_name in required_modules:
         installed = importlib.util.find_spec(mod_name) is not None
@@ -94,7 +111,7 @@ def main() -> int:
         state = "DANG MO (co tien trinh dang lang nghe)" if in_use else "TRONG (san sang khoi dong)"
         print(f"  Port {port} ({service}): {state}")
 
-    print("\n--- 4. Kiem tra thu muc uploads ---")
+    print("\n--- 4. Kiem tra thu muc uploads & Bo Demo 64 giay ---")
     uploads_dir = web_root / "uploads"
     if uploads_dir.is_dir():
         writable = os.access(uploads_dir, os.W_OK)
@@ -103,6 +120,12 @@ def main() -> int:
     else:
         parent_writable = os.access(web_root, os.W_OK)
         print(f"  web-php/uploads: [CHUA TAO] (se duoc process.php tao tu dong, web-php Writable={parent_writable})")
+
+    demo_64s = demo_root / "demo_1min_64s_hardsub_vi.mp4"
+    if demo_64s.is_file():
+        print(f"  demo-evidence  : [OK] {demo_64s.name} ({round(demo_64s.stat().st_size / 1024, 1)} KB)")
+    else:
+        print("  demo-evidence  : [MISSING] Chua co demo_1min_64s_hardsub_vi.mp4")
 
     return 0
 

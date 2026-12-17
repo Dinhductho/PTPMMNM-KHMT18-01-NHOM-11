@@ -1,6 +1,55 @@
+# =====================================================================
+# Subtitle Studio AI (Nhom 11 - PTPMMNM KHMT18-01) - Git Ignore Rules
+# =====================================================================
+
+# 1. Moi truong ao & Bo nho dem Python
 .venv/
+venv/
+ENV/
 __pycache__/
-*.pyc
-web-php/uploads/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 2. Tep video nguoi dung tai len & phu de/hardsub sinh tam thoi
+web-php/uploads/*
+!web-php/uploads/.gitkeep
+
+# 3. Tep am thanh loc tap am tam & nhat ky runtime
+clean_*.wav
+synth_*.wav
+*.tmp
+*.temp
+*.log
+
+# 4. Tep tam Co so du lieu SQLite runtime (WAL/SHM/Journal)
 database/*.db-wal
 database/*.db-shm
+database/*.db-journal
+!database/subtitle_app.db
+
+# 5. Bo nho dem tai trong so mo hinh AI cuc bo
+models/
+.cache/
+huggingface/
+
+# 6. Bien moi truong & Cau hinh may ca nhan
+.env
+.env.*
+!.env.example
+
+# 7. Metadata He dieu hanh & IDE
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# 8. Luon bao toan tron bo video & phu de minh chung Demo (bao gom bo 64 giay)
+!demo-evidence/
+!demo-evidence/**

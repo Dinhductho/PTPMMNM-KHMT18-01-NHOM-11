@@ -1,4 +1,4 @@
-"""Cong cu kiem dinh dinh dang, thu tu timestamp va ma hoa UTF-8 cho file .srt / .vtt."""
+"""Cong cu kiem dinh dinh dang, thu tu timestamp va ma hoa UTF-8 khong BOM cho file .srt / .vtt."""
 
 from __future__ import annotations
 
@@ -18,19 +18,27 @@ def to_millis(h: str, m: str, s: str, ms: str) -> int:
     return ((int(h) * 3600) + (int(m) * 60) + int(s)) * 1000 + int(ms)
 
 
-def validate_srt(path: Path) -> list[str]:
+def _read_utf8_no_bom(path: Path) -> tuple[str | None, list[str]]:
     errors: list[str] = []
     try:
         raw = path.read_bytes()
         if raw.startswith(b"\xef\xbb\xbf"):
-            errors.append("File chua UTF-8 BOM (nen luu UTF-8 khong BOM cho FFmpeg).")
+            errors.append("File chua UTF-8 BOM (bat buoc luu UTF-8 khong BOM cho FFmpeg va WebVTT).")
+            raw = raw[3:]
         content = raw.decode("utf-8")
+        return content, errors
     except UnicodeDecodeError as exc:
-        return [f"Loi ma hoa UTF-8: {exc}"]
+        return None, [f"Loi ma hoa UTF-8: {exc}"]
+
+
+def validate_srt(path: Path) -> list[str]:
+    content, errors = _read_utf8_no_bom(path)
+    if content is None:
+        return errors
 
     stripped = content.strip()
     if not stripped:
-        return []
+        return errors
 
     blocks = re.split(r"\r?\n\r?\n+", stripped)
     prev_start = -1
@@ -55,17 +63,17 @@ def validate_srt(path: Path) -> list[str]:
             errors.append(f"Block #{expected_idx}: Thoi gian bat dau >= ket thuc ({lines[1].strip()}).")
         if start_ms < prev_start:
             errors.append(f"Block #{expected_idx}: Timestamp khong tang dan so voi block truoc.")
+        if not any(line.strip() for line in lines[2:]):
+            errors.append(f"Block #{expected_idx}: Noi dung van ban phu de bi rong.")
         prev_start = start_ms
 
     return errors
 
 
 def validate_vtt(path: Path) -> list[str]:
-    errors: list[str] = []
-    try:
-        content = path.read_text(encoding="utf-8")
-    except UnicodeDecodeError as exc:
-        return [f"Loi ma hoa UTF-8: {exc}"]
+    content, errors = _read_utf8_no_bom(path)
+    if content is None:
+        return errors
 
     lines_all = re.split(r"\r?\n", content.strip())
     if not lines_all or not lines_all[0].startswith("WEBVTT"):
@@ -77,6 +85,7 @@ def validate_vtt(path: Path) -> list[str]:
         return errors
 
     blocks = re.split(r"\r?\n\r?\n+", body)
+    prev_start = -1
     for cue_idx, block in enumerate(blocks, start=1):
         lines = re.split(r"\r?\n", block.strip())
         time_line = lines[0].strip()
@@ -85,8 +94,18 @@ def validate_vtt(path: Path) -> list[str]:
             time_line = lines[1].strip()
             text_lines = lines[2:]
 
-        if not VTT_TIME_RE.match(time_line):
+        match = VTT_TIME_RE.match(time_line)
+        if not match:
             errors.append(f"Cue #{cue_idx}: Sai dinh dang thoi gian WebVTT '{time_line}' (phai dung dau cham '.').")
+        else:
+            start_ms = to_millis(*match.groups()[:4])
+            end_ms = to_millis(*match.groups()[4:])
+            if start_ms >= end_ms:
+                errors.append(f"Cue #{cue_idx}: Thoi gian bat dau >= ket thuc ({time_line}).")
+            if start_ms < prev_start:
+                errors.append(f"Cue #{cue_idx}: Timestamp khong tang dan so voi cue truoc.")
+            prev_start = start_ms
+
         if not any(line.strip() for line in text_lines):
             errors.append(f"Cue #{cue_idx}: Noi dung van ban phu de bi rong.")
 
@@ -131,7 +150,7 @@ def main() -> int:
             for err in errs:
                 print(f"   - {err}")
         else:
-            print(f"[PASS] {file_path.name}: Hop le.")
+            print(f"[PASS] {file_path.name}: Hop le (UTF-8 khong BOM).")
 
     return 1 if has_error else 0
 
