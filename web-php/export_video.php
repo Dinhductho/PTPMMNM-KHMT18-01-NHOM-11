@@ -19,32 +19,49 @@ if ($ffmpegPath !== '') {
     $ffmpegPath = trim(preg_split('/\R/', $ffmpegPath)[0] ?? '');
 }
 if ($ffmpegPath === '' || !file_exists($ffmpegPath)) {
+    $candidates = [];
     $localAppData = getenv('LOCALAPPDATA');
-    $matches = $localAppData
-        ? glob($localAppData . '\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg*\\ffmpeg-*\\bin\\ffmpeg.exe')
-        : [];
-    $ffmpegPath = $matches[0] ?? '';
+    if ($localAppData) {
+        $winGetMatches = glob($localAppData . '\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg*\\ffmpeg-*\\bin\\ffmpeg.exe') ?: [];
+        $candidates = array_merge($candidates, $winGetMatches);
+    }
+    $candidates[] = 'C:\\ffmpeg\\bin\\ffmpeg.exe';
+    $candidates = array_merge($candidates, glob('C:\\laragon\\bin\\ffmpeg*\\bin\\ffmpeg.exe') ?: []);
+    foreach ($candidates as $candidate) {
+        if ($candidate !== '' && file_exists($candidate)) {
+            $ffmpegPath = $candidate;
+            break;
+        }
+    }
 }
-if ($ffmpegPath === '') {
-    die("Không tìm thấy FFmpeg trong PATH.");
+if ($ffmpegPath === '' || !file_exists($ffmpegPath)) {
+    http_response_code(500);
+    die("Không tìm thấy FFmpeg trong PATH. Hãy cài đặt Gyan.FFmpeg và khởi động lại ứng dụng.");
 }
 
 $inputName = basename($inputVideo);
 $srtName = basename($srtFile);
 $outputName = basename($outputVideo);
 
+// [Nhiệm vụ 6 - Dương Anh Tài] Bất biến Windows libass: chdir($uploadDir) + basename() + escapeshellarg()
+// Kết hợp đa luồng (-threads 0) và cấu hình mã hóa H.264 tốc độ cao (-preset ultrafast -c:a copy) giúp tăng tốc 3-4 lần.
+$renderStart = microtime(true);
 chdir($uploadDir);
 $command = escapeshellarg($ffmpegPath) . ' -y -threads 0 -i '
     . escapeshellarg($inputName)
     . ' -vf ' . escapeshellarg('subtitles=' . $srtName)
-    . ' -c:v libx264 -preset ultrafast -crf 23 -c:a copy '
+    . ' -c:v libx264 -preset ultrafast -crf 23 -movflags +faststart -c:a copy '
     . escapeshellarg($outputName)
     . ' 2>&1';
 
 exec($command, $output, $returnCode);
+$renderElapsedSec = round(microtime(true) - $renderStart, 2);
 
 if ($returnCode === 0 && file_exists($outputVideo)) {
-    $logPayload = json_encode(['output_file' => basename($outputVideo)], JSON_UNESCAPED_SLASHES);
+    $logPayload = json_encode([
+        'output_file' => basename($outputVideo),
+        'render_elapsed_sec' => $renderElapsedSec,
+    ], JSON_UNESCAPED_SLASHES);
     if ($logPayload !== false) {
         $logCtx = stream_context_create([
             'http' => [
@@ -61,6 +78,7 @@ if ($returnCode === 0 && file_exists($outputVideo)) {
     header('Content-Type: video/mp4');
     header('Content-Disposition: attachment; filename="' . basename($outputVideo) . '"');
     header('Content-Length: ' . (string) filesize($outputVideo));
+    header('X-Render-Elapsed-Sec: ' . (string) $renderElapsedSec);
     header('Cache-Control: no-store');
     readfile($outputVideo);
     exit;
@@ -68,5 +86,5 @@ if ($returnCode === 0 && file_exists($outputVideo)) {
 
 http_response_code(500);
 echo "Lỗi FFmpeg khi gắn phụ đề:<br><pre>"
-    . htmlspecialchars(implode("\n", $output))
+    . htmlspecialchars(implode("\n", $output), ENT_QUOTES, 'UTF-8')
     . "</pre>";
