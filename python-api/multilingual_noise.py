@@ -79,6 +79,47 @@ def denoise_mixed_audio(video_path: Path, fast_mode: bool = False) -> Path | Non
     return extract_fast_audio_wav(video_path, denoise=True, fast_mode=fast_mode)
 
 
+def extract_vocal_segment_wav(
+    source_path: Path, start_sec: float, end_sec: float, seg_index: int = 0
+) -> Path | None:
+    """Trich xuat va tang cuong dai tan giong hat (120Hz-5500Hz) cho doan nhac de Whisper nghe ro loi hat."""
+    ffmpeg_bin = find_ffmpeg_exe()
+    if not ffmpeg_bin or not source_path.is_file() or end_sec <= start_sec:
+        return None
+
+    tmp_wav = Path(tempfile.gettempdir()) / f"vocal_{source_path.stem}_{seg_index}.wav"
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-threads",
+        "0",
+        "-ss",
+        f"{max(0.0, start_sec):.3f}",
+        "-to",
+        f"{end_sec:.3f}",
+        "-i",
+        str(source_path),
+        "-vn",
+        "-af",
+        "highpass=f=120,lowpass=f=5500,equalizer=f=1800:t=q:w=1.0:g=5,equalizer=f=3000:t=q:w=1.2:g=3,dynaudnorm=p=0.92",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        str(tmp_wav),
+    ]
+    try:
+        completed = subprocess.run(
+            cmd, capture_output=True, timeout=60, check=False
+        )
+        if completed.returncode == 0 and tmp_wav.is_file() and tmp_wav.stat().st_size > 256:
+            return tmp_wav
+    except Exception:
+        pass
+    tmp_wav.unlink(missing_ok=True)
+    return None
+
+
 def detect_segment_language(text: str, default_lang: str = "auto") -> str:
     """Nhan dien ngon ngu tren tung cau phu de khi video pha tron Anh - Viet - Phap."""
     cleaned = text.strip()

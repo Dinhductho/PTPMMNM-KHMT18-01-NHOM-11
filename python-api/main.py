@@ -176,12 +176,14 @@ try:
         denoise_mixed_audio,
         detect_segment_language,
         extract_fast_audio_wav,
+        extract_vocal_segment_wav,
         needs_vietnamese_translation,
     )
 except ImportError:
     denoise_mixed_audio = None
     detect_segment_language = None
     extract_fast_audio_wav = None
+    extract_vocal_segment_wav = None
     needs_vietnamese_translation = None
 
 try:
@@ -193,12 +195,14 @@ try:
     from speech_accuracy_events import (
         RefinedCue,
         detect_acoustic_events_in_gaps,
+        find_vocal_music_gaps,
         get_accurate_whisper_kwargs,
         refine_and_split_segments,
     )
 except ImportError:
     RefinedCue = None
     detect_acoustic_events_in_gaps = None
+    find_vocal_music_gaps = None
     get_accurate_whisper_kwargs = None
     refine_and_split_segments = None
 
@@ -497,6 +501,87 @@ def translate_to_vietnamese(
     return text
 
 
+_HALLUCINATION_RE = __import__("re").compile(
+    r"^(thank you( very much)?( for watching)?|thanks for watching|please subscribe|subtitles by .*|amara\.org|you|bye[.!]?)$",
+    __import__("re").IGNORECASE,
+)
+
+
+def _recover_song_lyrics(
+    audio_input: str, existing_cues: list[Any], fast_mode: bool = True
+) -> list[Any]:
+    """Khôi phục lời bài hát bị Whisper VAD cắt nhầm bằng bộ lọc tăng cường dải giọng hát + vad_filter=False."""
+    if (
+        find_vocal_music_gaps is None
+        or extract_vocal_segment_wav is None
+        or refine_and_split_segments is None
+    ):
+        return existing_cues
+
+    gaps = find_vocal_music_gaps(audio_input, existing_cues, min_gap_sec=2.2)
+    if not gaps:
+        return existing_cues
+
+    recovered_cues: list[Any] = []
+    source_path = Path(audio_input)
+    whisper_model = get_model()
+
+    for idx, (g_start, g_end) in enumerate(gaps[:8]):
+        seg_wav = extract_vocal_segment_wav(source_path, g_start, g_end, seg_index=idx)
+        if seg_wav is None:
+            continue
+        try:
+            lyric_kwargs: dict[str, Any] = {
+                "beam_size": 1 if fast_mode else 2,
+                "best_of": 1 if fast_mode else 2,
+                "temperature": 0.0 if fast_mode else (0.0, 0.2),
+                "vad_filter": False,
+                "word_timestamps": True,
+                "condition_on_previous_text": False,
+                "no_speech_threshold": 0.92,
+                "log_prob_threshold": -1.8,
+                "compression_ratio_threshold": 2.6,
+                "initial_prompt": "Transcribe exact song lyrics, singing vocals clearly.",
+            }
+            seg_iter, _ = whisper_model.transcribe(str(seg_wav), **lyric_kwargs)
+            raw_lyric_segs = list(seg_iter)
+            parsed = refine_and_split_segments(raw_lyric_segs)
+            for cue in parsed:
+                cleaned_t = cue.text.strip()
+                if cue.is_audio_event or not cleaned_t:
+                    continue
+                if _HALLUCINATION_RE.fullmatch(cleaned_t):
+                    continue
+                if not any(ch.isalpha() for ch in cleaned_t):
+                    continue
+                cue.start = round(float(cue.start) + g_start, 3)
+                cue.end = round(min(g_end, float(cue.end) + g_start), 3)
+                if cue.end <= cue.start + 0.2:
+                    continue
+                cue.is_lyric = True
+                recovered_cues.append(cue)
+        except Exception:
+            pass
+        finally:
+            seg_wav.unlink(missing_ok=True)
+
+    if not recovered_cues:
+        return existing_cues
+
+    # Loại bỏ nhãn [Âm nhạc] cũ nếu đã khôi phục được lời hát thật trong khoảng thời gian đó
+    kept_existing = []
+    for c in existing_cues:
+        if getattr(c, "is_audio_event", False):
+            overlaps_lyric = any(
+                not (rc.end <= c.start or rc.start >= c.end) for rc in recovered_cues
+            )
+            if overlaps_lyric:
+                continue
+        kept_existing.append(c)
+
+    return sorted([*kept_existing, *recovered_cues], key=lambda c: c.start)
+
+
 @app.post("/generate")
 def generate_subtitle(req: VideoRequest):
     started_at = time.monotonic()
@@ -533,9 +618,10 @@ def generate_subtitle(req: VideoRequest):
         raw_segments = list(segments_iter)
         detected_lang = getattr(info, "language", "auto") or "auto"
 
-        # [Nhiem vu 1 & 2 - Van Dinh Ninh] Tach cau doc nhanh/niu tu & gan nhan [Am nhac] / [Tieng dong vat]
+        # [Nhiem vu 1 & 2 - Van Dinh Ninh] Tach cau doc nhanh/niu tu & khoi phuc loi bai hat bi VAD bo sot
         if refine_and_split_segments is not None:
             cues = refine_and_split_segments(raw_segments)
+            cues = _recover_song_lyrics(audio_input, cues, fast_mode=req.fast_mode)
             if req.detect_events and detect_acoustic_events_in_gaps is not None:
                 cues = detect_acoustic_events_in_gaps(audio_input, cues)
         else:
@@ -582,10 +668,14 @@ def generate_subtitle(req: VideoRequest):
                     max_workers=workers,
                 )
                 for idx, trans_txt in translated_map.items():
-                    final_texts[idx] = trans_txt
+                    if getattr(cues[idx], "is_lyric", False):
+                        final_texts[idx] = f"♪ {trans_txt} ♪"
+                    else:
+                        final_texts[idx] = trans_txt
             else:
                 for idx, txt, lang in to_translate:
-                    final_texts[idx] = translate_to_vietnamese(txt, lang, translator)
+                    trans_txt = translate_to_vietnamese(txt, lang, translator)
+                    final_texts[idx] = f"♪ {trans_txt} ♪" if getattr(cues[idx], "is_lyric", False) else trans_txt
 
         srt_path = video_path.with_suffix(".srt")
         db_cues: list[dict[str, Any]] = []

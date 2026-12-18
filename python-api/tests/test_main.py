@@ -436,6 +436,80 @@ class SubtitleApiTddTests(unittest.TestCase):
             test_video.unlink(missing_ok=True)
             test_srt.unlink(missing_ok=True)
 
+    @patch("main.GoogleTranslator")
+    @patch("main.get_model")
+    def test_song_lyrics_never_become_animal_tags_and_always_translate(
+        self, mock_get_model, mock_translator_cls
+    ):
+        """[lyrics] Lời bài hát tiếng Anh (kể cả bọc ♪...♪ hay có từ dog/cat/animal/music) phải dịch sang tiếng Việt, không ra [Tiếng động vật]."""
+        from speech_accuracy_events import detect_acoustic_events_in_gaps
+        import wave
+        import math
+
+        # 1. Câu hát thường có từ dog/cat/bird/animal/music KHÔNG bị coi là event
+        for lyric in (
+            "Like an animal",
+            "Blackbird singing in the night",
+            "Play that music",
+            "♪ I wanna hold your hand ♪",
+            "♪ Cool cat in town ♪",
+        ):
+            self.assertIsNone(classify_audio_event(lyric))
+
+        # 2. Whisper xuất lời hát bọc ♪...♪ + câu có từ animal -> đều phải được dịch hết sang tiếng Việt
+        fake_segments = [
+            SimpleNamespace(start=0.0, end=2.5, text="♪ I wanna hold your hand ♪", words=None, no_speech_prob=0.1),
+            SimpleNamespace(start=2.6, end=5.0, text="Like an animal", words=None, no_speech_prob=0.1),
+        ]
+        mock_model = MagicMock()
+        mock_model.transcribe.return_value = (fake_segments, SimpleNamespace(language="en"))
+        mock_get_model.return_value = mock_model
+
+        mock_translator = MagicMock()
+        mock_translator.translate.return_value = "Tôi muốn nắm lấy tay bạn ||| Như một mãnh thú"
+        mock_translator_cls.return_value = mock_translator
+
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        test_video = uploads_dir / "vid_tdd_song_lyrics.mp4"
+        test_srt = test_video.with_suffix(".srt")
+
+        # Tạo file wav thật có trống + sóng âm hài liên tục 8 giây để kiểm tra gap detection không bị ra [Tiếng động vật]
+        sr = 16000
+        with wave.open(str(test_video), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            frames = bytearray()
+            for i in range(sr * 8):
+                t = i / sr
+                beat = 1.0 if (i % 4000) < 350 else 0.35
+                sample = int(8000 * beat * math.sin(2 * math.pi * 440 * t))
+                frames.extend(sample.to_bytes(2, "little", signed=True))
+            wf.writeframes(bytes(frames))
+
+        try:
+            cues_with_gap = [
+                classify_audio_event("[Music]") and None,
+            ]
+            from speech_accuracy_events import RefinedCue
+            base_cues = [RefinedCue(start=0.0, end=2.0, text="First verse", is_lyric=True)]
+            checked = detect_acoustic_events_in_gaps(str(test_video), base_cues)
+            for c in checked:
+                self.assertNotIn("động vật", c.text.lower())
+
+            res = main.generate_subtitle(
+                main.VideoRequest(video_path=str(test_video), denoise=False, detect_events=True, fast_mode=True)
+            )
+            self.assertEqual(res["status"], "success")
+            srt_text = test_srt.read_text(encoding="utf-8")
+            self.assertNotIn("Tiếng động vật", srt_text)
+            self.assertIn("♪ Tôi muốn nắm lấy tay bạn ♪", srt_text)
+            self.assertIn("Như một mãnh thú", srt_text)
+        finally:
+            test_video.unlink(missing_ok=True)
+            test_srt.unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()
