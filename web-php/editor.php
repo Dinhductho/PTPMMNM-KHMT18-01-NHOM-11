@@ -7,9 +7,11 @@ auth_send_nocache_headers();
 $currentUser = auth_current_user();
 $userPerms = auth_user_permissions($currentUser);
 
-$allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm'];
+$allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'm4a', 'mp3', 'wav', 'ogg', 'aac'];
+$audioOnlyExtensions = ['m4a', 'mp3', 'wav', 'ogg', 'aac'];
 $id = preg_replace('/[^a-zA-Z0-9_]/', '', $_GET['id'] ?? '');
 $ext = preg_replace('/[^a-zA-Z0-9]/', '', strtolower($_GET['ext'] ?? 'mp4'));
+$isAudioOnly = in_array($ext, $audioOnlyExtensions, true);
 $langs = preg_replace('/[^a-zA-Z0-9_, -]/', '', $_GET['langs'] ?? '');
 $elapsed = preg_replace('/[^0-9.]/', '', $_GET['elapsed'] ?? '');
 $saved = isset($_GET['saved']) && $_GET['saved'] === '1';
@@ -1050,13 +1052,28 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
         </div>
 
         <main class="workspace">
-            <section class="video-panel" aria-label="Xem trước video và thao tác chính">
-                <div class="video-frame">
-                    <video id="player" controls>
-                        <source src="uploads/<?= htmlspecialchars($id . '.' . $ext, ENT_QUOTES, 'UTF-8') ?>">
-                        <track label="Tiếng Việt" kind="subtitles" srclang="vi"
-                               src="uploads/<?= htmlspecialchars($id . '.vtt?t=' . time(), ENT_QUOTES, 'UTF-8') ?>" default>
-                    </video>
+            <section class="video-panel" aria-label="Xem trước media và thao tác chính">
+                <div class="video-frame" style="<?= $isAudioOnly ? 'padding:22px 18px;display:flex;flex-direction:column;gap:14px;background:radial-gradient(circle at top right, rgba(0,195,255,0.22), rgba(6,20,40,0.86));' : '' ?>">
+                    <?php if ($isAudioOnly): ?>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                            <span style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:9999px;background:rgba(0,195,255,0.18);border:1px solid rgba(56,228,255,0.38);color:#A5F3FC;font-size:12px;font-weight:700;">
+                                ÂM THANH • <?= htmlspecialchars(strtoupper($ext), ENT_QUOTES, 'UTF-8') ?>
+                            </span>
+                            <span style="font-size:12px;color:rgba(226,232,240,0.85);">Phụ đề đồng bộ trực tiếp theo mốc giây</span>
+                        </div>
+                        <div id="audioLiveCaption" aria-live="polite" style="min-height:66px;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px 16px;border-radius:14px;background:rgba(4,18,36,0.68);border:1px solid rgba(255,255,255,0.16);color:#FFFFFF;font-size:15.5px;font-weight:600;line-height:1.45;">
+                            Nhấn Phát để nghe và xem phụ đề tiếng Việt đồng bộ từng câu...
+                        </div>
+                        <audio id="player" controls style="width:100%;">
+                            <source src="uploads/<?= htmlspecialchars($id . '.' . $ext, ENT_QUOTES, 'UTF-8') ?>">
+                        </audio>
+                    <?php else: ?>
+                        <video id="player" controls>
+                            <source src="uploads/<?= htmlspecialchars($id . '.' . $ext, ENT_QUOTES, 'UTF-8') ?>">
+                            <track label="Tiếng Việt" kind="subtitles" srclang="vi"
+                                   src="uploads/<?= htmlspecialchars($id . '.vtt?t=' . time(), ENT_QUOTES, 'UTF-8') ?>" default>
+                        </video>
+                    <?php endif; ?>
                 </div>
                 <div class="actions">
                     <button type="submit" form="subForm" class="btn btn-save" id="saveBtn">
@@ -1082,6 +1099,16 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
                         </svg>
                         Tải file .SRT
                     </a>
+                    <button type="button" class="btn btn-srt" id="downloadTxtBtn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                            <polyline points="14 2 14 8 20 8"/>
+                            <line x1="16" y1="13" x2="8" y2="13"/>
+                            <line x1="16" y1="17" x2="8" y2="17"/>
+                        </svg>
+                        Tải file .TXT
+                    </button>
+                    <?php if (!$isAudioOnly): ?>
                     <button type="button" class="btn btn-export" id="openExportModalBtn">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polygon points="23 7 16 12 23 17 23 7"/>
@@ -1092,6 +1119,7 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
                             <span style="font-size:10.5px;padding:2px 7px;border-radius:9999px;background:rgba(4,37,48,0.85);color:#A5F3FC;">Plus / Pro</span>
                         <?php endif; ?>
                     </button>
+                    <?php endif; ?>
                 </div>
             </section>
 
@@ -1358,12 +1386,50 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
 
         player.addEventListener('timeupdate', () => {
             const now = player.currentTime;
+            const liveCaptionEl = document.getElementById('audioLiveCaption');
+            const activeTexts = [];
             document.querySelectorAll('.sub-item').forEach(item => {
                 const s = parseFloat(item.dataset.start || '0');
                 const e = parseFloat(item.dataset.end || '0');
-                item.classList.toggle('active-cue', now >= s && now <= e);
+                const isActive = now >= s && now <= e;
+                item.classList.toggle('active-cue', isActive);
+                if (isActive) {
+                    const txt = (item.querySelector('.text-input')?.value || '').trim();
+                    if (txt) activeTexts.push(txt);
+                }
             });
+            if (liveCaptionEl) {
+                liveCaptionEl.textContent = activeTexts.length
+                    ? activeTexts.join(' ')
+                    : '...';
+            }
         });
+
+        const downloadTxtBtn = document.getElementById('downloadTxtBtn');
+        if (downloadTxtBtn) {
+            downloadTxtBtn.addEventListener('click', () => {
+                const blocks = [];
+                document.querySelectorAll('.sub-item').forEach(item => {
+                    const tm = (item.querySelector('.time-input')?.value || '').trim();
+                    const txt = (item.querySelector('.text-input')?.value || '').trim();
+                    if (!tm || !txt) return;
+                    const shortTm = tm.replace(/(\d{2}:\d{2}:\d{2}),\d{3}/g, '$1').replace(/\s*-->\s*/g, ' - ');
+                    blocks.push(`[${shortTm}]\n${txt}`);
+                });
+                const content = (blocks.join('\n\n') || 'Chưa có nội dung phụ đề.') + '\n';
+                const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = <?= json_encode($id . '.txt', JSON_UNESCAPED_SLASHES) ?>;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+                statusToastText.textContent = 'Đã tải xuống bản transcript .TXT thành công!';
+                statusToast.classList.remove('hidden');
+            });
+        }
 
         function filterCues(query) {
             const q = query.trim().toLowerCase();
@@ -1499,9 +1565,9 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
             }
         }
 
-        openExportModalBtn.addEventListener('click', openExportModal);
-        closeExportModalBtn.addEventListener('click', closeExportModal);
-        cancelExportBtn.addEventListener('click', closeExportModal);
+        if (openExportModalBtn) openExportModalBtn.addEventListener('click', openExportModal);
+        if (closeExportModalBtn) closeExportModalBtn.addEventListener('click', closeExportModal);
+        if (cancelExportBtn) cancelExportBtn.addEventListener('click', closeExportModal);
 
         saveBeforeExportBtn.addEventListener('click', () => {
             if (!ALLOW_HARDSUB_EXPORT) return;

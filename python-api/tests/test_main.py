@@ -509,6 +509,125 @@ class SubtitleApiTddTests(unittest.TestCase):
         finally:
             test_video.unlink(missing_ok=True)
             test_srt.unlink(missing_ok=True)
+            test_video.with_suffix(".txt").unlink(missing_ok=True)
+
+    def test_en_vi_enhancer_prompts_and_silence_segmentation(self):
+        """[Speech-To-Text học hỏi] Khóa ngôn ngữ EN/VI, chia lát theo khoảng lặng + khung 40s và chuẩn hóa TXT."""
+        from en_vi_enhancer import (
+            build_bilingual_whisper_options,
+            build_fixed_time_windows,
+            build_plain_txt_transcript,
+            is_clean_vietnamese_sentence,
+            parse_silencedetect_stderr,
+            prepare_text_for_en_vi_translation,
+        )
+
+        vi_opts = build_bilingual_whisper_options({"beam_size": 1}, source_lang="vi")
+        self.assertEqual(vi_opts["language"], "vi")
+        self.assertIn("tiếng Việt", vi_opts["initial_prompt"])
+
+        en_opts = build_bilingual_whisper_options({"beam_size": 1}, source_lang="en")
+        self.assertEqual(en_opts["language"], "en")
+        self.assertIn("English", en_opts["initial_prompt"])
+
+        mixed_opts = build_bilingual_whisper_options({"language": "fr"}, source_lang="mixed")
+        self.assertNotIn("language", mixed_opts)
+        self.assertIn("song ngữ", mixed_opts["initial_prompt"])
+
+        # Phân tích log ffmpeg silencedetect -> tạo đúng 2 đoạn thoại + giới hạn chunk <= 40s
+        fake_log = (
+            "[silencedetect @ 00] silence_start: 4.5\n"
+            "[silencedetect @ 00] silence_end: 6.2 | silence_duration: 1.7\n"
+        )
+        windows = parse_silencedetect_stderr(fake_log, total_duration=12.0, keep_silence=0.3, max_chunk_sec=40.0)
+        self.assertEqual(len(windows), 2)
+        self.assertEqual(windows[0].start, 0.0)
+        self.assertAlmostEqual(windows[0].end, 4.8, places=2)
+        self.assertAlmostEqual(windows[1].start, 5.9, places=2)
+        self.assertAlmostEqual(windows[1].end, 12.0, places=2)
+
+        # Kiểm thử chia đoạn cố định 40s cho audio dài 95s -> 3 chunk
+        fixed = build_fixed_time_windows(95.0, chunk_sec=40.0)
+        self.assertEqual(len(fixed), 3)
+        self.assertEqual((fixed[0].start, fixed[0].end), (0.0, 40.0))
+        self.assertEqual((fixed[2].start, fixed[2].end), (80.0, 95.0))
+
+        self.assertEqual(prepare_text_for_en_vi_translation("the the hello , world"), "the hello, world")
+        self.assertTrue(is_clean_vietnamese_sentence("Xin chào các bạn hôm nay trời rất đẹp"))
+        self.assertFalse(is_clean_vietnamese_sentence("Hello everyone welcome to my channel"))
+
+        txt_out = build_plain_txt_transcript(
+            [SimpleNamespace(start=1.2, end=65.4)],
+            ["Xin chào mọi người"],
+        )
+        self.assertIn("[00:00:01 - 00:01:05]\nXin chào mọi người", txt_out)
+
+    @patch("main.GoogleTranslator")
+    @patch("main.get_model")
+    def test_generate_audio_m4a_with_source_lang_and_txt_output(
+        self, mock_get_model, mock_translator_cls
+    ):
+        """Hỗ trợ tệp ghi âm .m4a + source_lang='en'/'vi' và xuất file .TXT song song .SRT."""
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        audio_m4a = uploads_dir / "vid_tdd_voice_memo.m4a"
+        audio_srt = audio_m4a.with_suffix(".srt")
+        audio_txt = audio_m4a.with_suffix(".txt")
+        audio_m4a.write_bytes(b"mock-m4a-payload")
+
+        mock_translator = MagicMock()
+        mock_translator.translate.return_value = "Đây là bản ghi âm tiếng Anh"
+        mock_translator_cls.return_value = mock_translator
+
+        mock_model = MagicMock()
+        mock_model.transcribe.return_value = (
+            [SimpleNamespace(start=0.0, end=2.4, text="This is an English voice memo", words=None, no_speech_prob=0.05)],
+            SimpleNamespace(language="en"),
+        )
+        mock_get_model.return_value = mock_model
+
+        try:
+            with patch("main.extract_fast_audio_wav", return_value=None):
+                res = main.generate_subtitle(
+                    main.VideoRequest(
+                        video_path=str(audio_m4a),
+                        denoise=False,
+                        detect_events=False,
+                        fast_mode=True,
+                        source_lang="en",
+                        split_mode="auto",
+                    )
+                )
+            self.assertEqual(res["status"], "success")
+            self.assertTrue(audio_srt.is_file())
+            self.assertTrue(audio_txt.is_file())
+            self.assertIn("Đây là bản ghi âm tiếng Anh", audio_srt.read_text(encoding="utf-8"))
+            self.assertIn("[00:00:00 - 00:00:02]\nĐây là bản ghi âm tiếng Anh", audio_txt.read_text(encoding="utf-8"))
+
+            # Kiểm thử source_lang='vi' -> giữ nguyên tiếng Việt có dấu, không gọi GoogleTranslator
+            mock_translator.translate.reset_mock()
+            mock_model.transcribe.return_value = (
+                [SimpleNamespace(start=0.0, end=3.1, text="Hôm nay tôi thử nghiệm ghi âm tiếng Việt", words=None, no_speech_prob=0.05)],
+                SimpleNamespace(language="vi"),
+            )
+            with patch("main.extract_fast_audio_wav", return_value=None):
+                res_vi = main.generate_subtitle(
+                    main.VideoRequest(
+                        video_path=str(audio_m4a),
+                        denoise=False,
+                        detect_events=False,
+                        fast_mode=True,
+                        source_lang="vi",
+                        split_mode="auto",
+                    )
+                )
+            self.assertEqual(res_vi["status"], "success")
+            mock_translator.translate.assert_not_called()
+            self.assertIn("Hôm nay tôi thử nghiệm ghi âm tiếng Việt", audio_srt.read_text(encoding="utf-8"))
+        finally:
+            audio_m4a.unlink(missing_ok=True)
+            audio_srt.unlink(missing_ok=True)
+            audio_txt.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

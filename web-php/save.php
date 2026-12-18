@@ -8,7 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     die("Phương thức không hợp lệ.");
 }
 
-$allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm'];
+$allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'm4a', 'mp3', 'wav', 'ogg', 'aac'];
 $id = preg_replace('/[^a-zA-Z0-9_]/', '', $_POST['id'] ?? '');
 $isDemoProject = in_array($id, ['vid_demo_64s', 'vid_demo_short'], true);
 if (!$isDemoProject && auth_current_user() === null) {
@@ -54,16 +54,22 @@ if ($newSrtContent !== '') {
 }
 
 $cues = [];
+$txtBlocks = [];
 $blocks = preg_split('/\R\R+/', trim($newSrtContent)) ?: [];
 foreach ($blocks as $block) {
     $lines = preg_split('/\R/', trim($block)) ?: [];
     if (count($lines) >= 3) {
+        $rawRange = trim($lines[1]);
         $timeRange = preg_replace(
             '/(\d{2}:\d{2}:\d{2}),(\d{3})/',
             '$1.$2',
-            trim($lines[1])
-        ) ?? trim($lines[1]);
-        $cues[] = $timeRange . "\n" . implode("\n", array_slice($lines, 2));
+            $rawRange
+        ) ?? $rawRange;
+        $bodyText = implode("\n", array_slice($lines, 2));
+        $cues[] = $timeRange . "\n" . $bodyText;
+        $shortRange = preg_replace('/(\d{2}:\d{2}:\d{2}),\d{3}/', '$1', $rawRange) ?? $rawRange;
+        $shortRange = str_replace('-->', '-', $shortRange);
+        $txtBlocks[] = "[{$shortRange}]\n{$bodyText}";
     }
 }
 
@@ -77,6 +83,8 @@ if (file_put_contents($uploadDir . "{$id}.vtt", $newVttContent) === false) {
     http_response_code(500);
     die("Không thể cập nhật file VTT.");
 }
+$newTxtContent = $txtBlocks ? (implode("\n\n", $txtBlocks) . "\n") : '';
+@file_put_contents($uploadDir . "{$id}.txt", $newTxtContent);
 
 header('Location: editor.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode($ext) . '&saved=1');
 exit;

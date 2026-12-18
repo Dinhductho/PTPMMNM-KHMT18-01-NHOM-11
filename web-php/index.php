@@ -1136,6 +1136,134 @@ $csrfToken = auth_csrf_token();
             outline-offset: 2px;
         }
 
+        /* Live Mic Recorder & EN/VI Controls (Speech-To-Text Enhanced) */
+        .mic-record-box {
+            margin-top: 12px;
+            padding: 12px 14px;
+            border-radius: 14px;
+            border: 1px solid var(--hg-border);
+            background: var(--glass-bg-inner);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .mic-record-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .mic-record-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 40px;
+            padding: 8px 14px;
+            border-radius: 12px;
+            border: 1px solid rgba(56, 228, 255, 0.45);
+            background: rgba(0, 195, 255, 0.18);
+            color: #FFFFFF;
+            font-family: var(--font-sans);
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 260ms var(--spring-bounce), background-color 180ms ease, border-color 180ms ease;
+        }
+        .mic-record-btn:hover {
+            background: rgba(0, 195, 255, 0.30);
+            transform: translateY(-1px) scale(1.02);
+        }
+        .mic-record-btn.is-recording {
+            border-color: rgba(248, 113, 113, 0.78);
+            background: rgba(220, 38, 38, 0.32);
+            color: #FEE2E2;
+        }
+        .mic-record-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 9999px;
+            background: #22D3EE;
+        }
+        .mic-record-btn.is-recording .mic-record-dot {
+            background: #EF4444;
+            box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.32);
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.45; transform: scale(1.25); }
+        }
+        .mic-timer-pill {
+            font-size: 12px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            color: #BAE6FD;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            background: rgba(8, 26, 48, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+        }
+        .mic-progress-track {
+            width: 100%;
+            height: 6px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.12);
+            overflow: hidden;
+            display: none;
+        }
+        .mic-progress-track.visible { display: block; }
+        .mic-progress-fill {
+            width: 0%;
+            height: 100%;
+            border-radius: 9999px;
+            background: linear-gradient(90deg, #22D3EE, #38BDF8);
+            transition: width 220ms linear;
+        }
+        .mic-preview-audio {
+            width: 100%;
+            height: 36px;
+            display: none;
+        }
+        .mic-preview-audio.visible { display: block; }
+
+        .en-vi-controls-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+        @media (max-width: 600px) {
+            .en-vi-controls-grid { grid-template-columns: 1fr; }
+        }
+        .en-vi-field {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .en-vi-field label {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--hg-body);
+        }
+        .en-vi-select {
+            min-height: 40px;
+            padding: 7px 10px;
+            border-radius: 11px;
+            border: 1px solid var(--hg-border);
+            background: rgba(8, 25, 48, 0.56);
+            color: #FFFFFF;
+            font-family: var(--font-sans);
+            font-size: 13px;
+            font-weight: 600;
+            outline: none;
+            cursor: pointer;
+            transition: border-color 180ms ease;
+        }
+        .en-vi-select:focus {
+            border-color: var(--hg-cyan);
+        }
+
         /* 3 Real AI Pipeline Toggles inside Card */
         .pipeline-options {
             border: 0;
@@ -2891,7 +3019,7 @@ $csrfToken = auth_csrf_token();
                                 id="videoInput"
                                 class="dropzone-input"
                                 name="video"
-                                accept="video/mp4,video/x-matroska,video/x-msvideo,video/quicktime,video/webm,.mp4,.mkv,.avi,.mov,.webm"
+                                accept="video/mp4,video/x-matroska,video/x-msvideo,video/quicktime,video/webm,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/aac,.mp4,.mkv,.avi,.mov,.webm,.m4a,.mp3,.wav,.ogg,.aac"
                                 aria-describedby="uploadHint fileChip"
                             >
                             <div class="drop-icon-circle" aria-hidden="true">
@@ -2901,8 +3029,8 @@ $csrfToken = auth_csrf_token();
                                     <line x1="12" y1="3" x2="12" y2="15"/>
                                 </svg>
                             </div>
-                            <div class="drop-title">Tải lên video! Xem phụ đề tiếng Việt chỉ trong vài phút.</div>
-                            <div class="drop-hint" id="uploadHint">Kéo thả hoặc chọn MP4, MKV, AVI, MOV, WebM (Tối đa <?= (int) $userPerms['max_file_mb'] ?> MB theo hạng)</div>
+                            <div class="drop-title">Tải lên Video hoặc Ghi âm (.M4A, MP3, WAV)!</div>
+                            <div class="drop-hint" id="uploadHint">Kéo thả MP4, MKV, AVI, MOV, WebM hoặc ghi âm iPhone .M4A, MP3, WAV (Tối đa <?= (int) $userPerms['max_file_mb'] ?> MB)</div>
                             <button type="button" class="drop-pick-btn" id="pickFileBtn">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <polygon points="23 7 16 12 23 17 23 7"/>
@@ -2972,13 +3100,46 @@ $csrfToken = auth_csrf_token();
                             </div>
                         </div>
 
+                        <div class="mic-record-box" id="micRecordBox">
+                            <div class="mic-record-top">
+                                <button type="button" class="mic-record-btn" id="recordMicBtn" aria-pressed="false">
+                                    <span class="mic-record-dot" aria-hidden="true"></span>
+                                    <span id="recordMicLabel">Ghi âm trực tiếp (Micro 60s)</span>
+                                </button>
+                                <span class="mic-timer-pill" id="micTimerText">Sẵn sàng • 00:00 / 01:00</span>
+                            </div>
+                            <div class="mic-progress-track" id="micProgressTrack" aria-hidden="true">
+                                <div class="mic-progress-fill" id="micProgressFill"></div>
+                            </div>
+                            <audio class="mic-preview-audio" id="micPreviewAudio" controls></audio>
+                        </div>
+
                         <fieldset class="pipeline-options">
                             <legend class="pipeline-legend" id="pipelineLegend">
-                                Tùy chọn AI Pipeline
+                                Ngôn ngữ nguồn &amp; Tùy chọn AI Pipeline
                                 <?php if (!$userPerms['allow_advanced_ai']): ?>
-                                    <span class="lock-pill" style="margin-left: 6px;">Mở khóa ở Plus / Pro</span>
+                                    <span class="lock-pill" style="margin-left: 6px;">Lọc nhiễu nâng cao mở ở Plus / Pro</span>
                                 <?php endif; ?>
                             </legend>
+                            <div class="en-vi-controls-grid">
+                                <div class="en-vi-field">
+                                    <label for="sourceLangSelect">Ngôn ngữ giọng nói (Nguồn)</label>
+                                    <select id="sourceLangSelect" name="source_lang" class="en-vi-select">
+                                        <option value="auto" selected>Tự động phát hiện (Đa ngôn ngữ)</option>
+                                        <option value="en">Chuyên Tiếng Anh (en-US / Lời nhạc)</option>
+                                        <option value="vi">Chuyên Tiếng Việt (vi-VN / Chuẩn dấu)</option>
+                                        <option value="mixed">Song ngữ Anh – Việt pha trộn</option>
+                                    </select>
+                                </div>
+                                <div class="en-vi-field">
+                                    <label for="splitModeSelect">Kiểu cắt đoạn âm thanh</label>
+                                    <select id="splitModeSelect" name="split_mode" class="en-vi-select">
+                                        <option value="auto" selected>Tự động thông minh (Whisper VAD)</option>
+                                        <option value="silence">Cắt theo khoảng lặng (Speech-To-Text)</option>
+                                        <option value="fixed">Chia lát 40 giây (Hội thoại dài)</option>
+                                    </select>
+                                </div>
+                            </div>
                             <?php $advChecked = $userPerms['allow_advanced_ai'] ? 'checked' : ''; ?>
                             <div class="options-stack" id="aiOptionsStack">
                                 <label class="opt-row <?= $userPerms['allow_advanced_ai'] ? '' : 'is-locked-opt' ?>" for="optDenoise">
@@ -3858,7 +4019,7 @@ $csrfToken = auth_csrf_token();
             'plans' => $planCatalog,
             'csrf_token' => $csrfToken,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
-        const ALLOWED_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm'];
+        const ALLOWED_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'm4a', 'mp3', 'wav', 'ogg', 'aac'];
         let currentCsrfToken = APP_BOOT.csrf_token || '';
         let currentUserState = APP_BOOT.user || null;
         let currentPermsState = APP_BOOT.permissions;
@@ -3984,7 +4145,7 @@ $csrfToken = auth_csrf_token();
             }
             const ext = (file.name.split('.').pop() || '').toLowerCase();
             if (!ALLOWED_EXTS.includes(ext)) {
-                return 'Định dạng không hỗ trợ. Vui lòng chọn MP4, MKV, AVI, MOV hoặc WebM.';
+                return 'Định dạng không hỗ trợ. Chọn MP4, MKV, AVI, MOV, WebM hoặc âm thanh M4A, MP3, WAV, OGG, AAC.';
             }
             if (file.size > MAX_SIZE_BYTES) {
                 const maxMb = currentPermsState.max_file_mb || 50;
@@ -4195,7 +4356,7 @@ $csrfToken = auth_csrf_token();
                 }
             } else {
                 e.preventDefault();
-                showAlert('Vui lòng chọn tệp video hoặc dán liên kết YouTube / TikTok trước khi dịch.');
+                showAlert('Vui lòng chọn tệp video/âm thanh, ghi âm hoặc dán liên kết YouTube / TikTok trước khi dịch.');
                 pickFileBtn.focus();
                 return;
             }
@@ -4209,6 +4370,110 @@ $csrfToken = auth_csrf_token();
             submitBtn.disabled = true;
             submitBtnLabel.textContent = 'Đang xử lý AI...';
         });
+
+        // Live Microphone Recording (Up to 60s -> Auto attach into #videoInput, learned from Speech-To-Text)
+        (function initMicRecorder() {
+            const recordMicBtn = document.getElementById('recordMicBtn');
+            const recordMicLabel = document.getElementById('recordMicLabel');
+            const micTimerText = document.getElementById('micTimerText');
+            const micProgressTrack = document.getElementById('micProgressTrack');
+            const micProgressFill = document.getElementById('micProgressFill');
+            const micPreviewAudio = document.getElementById('micPreviewAudio');
+            if (!recordMicBtn || !micTimerText) return;
+
+            let mediaRecorder = null;
+            let activeStream = null;
+            let recordedChunks = [];
+            let timerInterval = null;
+            let recSeconds = 0;
+            const MAX_RECORD_SEC = 60;
+
+            function formatMmSs(sec) {
+                const m = String(Math.floor(sec / 60)).padStart(2, '0');
+                const s = String(sec % 60).padStart(2, '0');
+                return `${m}:${s}`;
+            }
+
+            function stopRecordingUI() {
+                clearInterval(timerInterval);
+                recordMicBtn.classList.remove('is-recording');
+                recordMicBtn.setAttribute('aria-pressed', 'false');
+                if (recordMicLabel) recordMicLabel.textContent = 'Ghi âm lại (Micro 60s)';
+                if (activeStream) {
+                    activeStream.getTracks().forEach(t => t.stop());
+                    activeStream = null;
+                }
+            }
+
+            recordMicBtn.addEventListener('click', async () => {
+                if (mediaRecorder && mediaRecorder.state === 'recording') {
+                    mediaRecorder.stop();
+                    stopRecordingUI();
+                    return;
+                }
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+                    showAlert('Trình duyệt hiện tại không hỗ trợ ghi âm micro trực tiếp.');
+                    return;
+                }
+
+                clearAlert();
+                try {
+                    activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                } catch (err) {
+                    showAlert('Không thể truy cập micro. Hãy cấp quyền Micro cho trình duyệt rồi thử lại.');
+                    return;
+                }
+
+                const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+                    .find(m => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m)) || '';
+                mediaRecorder = preferredMime
+                    ? new MediaRecorder(activeStream, { mimeType: preferredMime })
+                    : new MediaRecorder(activeStream);
+                recordedChunks = [];
+                recSeconds = 0;
+
+                mediaRecorder.ondataavailable = (ev) => {
+                    if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+                };
+                mediaRecorder.onstop = () => {
+                    const mimeType = mediaRecorder.mimeType || 'audio/webm';
+                    const recExt = mimeType.includes('mp4') ? 'm4a' : 'webm';
+                    const blob = new Blob(recordedChunks, { type: mimeType });
+                    const file = new File([blob], `mic_recording_${Date.now()}.${recExt}`, { type: mimeType });
+
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    videoInput.files = dt.files;
+                    updateSelectedFile(file);
+
+                    if (micPreviewAudio) {
+                        micPreviewAudio.src = URL.createObjectURL(blob);
+                        micPreviewAudio.classList.add('visible');
+                    }
+                    micTimerText.textContent = `Đã thu ${formatMmSs(Math.max(1, recSeconds))} • Sẵn sàng dịch`;
+                    stopRecordingUI();
+                };
+
+                mediaRecorder.start(250);
+                recordMicBtn.classList.add('is-recording');
+                recordMicBtn.setAttribute('aria-pressed', 'true');
+                if (recordMicLabel) recordMicLabel.textContent = 'Dừng ghi âm';
+                if (micProgressTrack) micProgressTrack.classList.add('visible');
+                if (micProgressFill) micProgressFill.style.width = '0%';
+                micTimerText.textContent = 'Đang thu • 00:00 / 01:00';
+
+                timerInterval = setInterval(() => {
+                    recSeconds += 1;
+                    micTimerText.textContent = `Đang thu • ${formatMmSs(recSeconds)} / 01:00`;
+                    if (micProgressFill) {
+                        micProgressFill.style.width = `${Math.min(100, (recSeconds / MAX_RECORD_SEC) * 100)}%`;
+                    }
+                    if (recSeconds >= MAX_RECORD_SEC && mediaRecorder && mediaRecorder.state === 'recording') {
+                        mediaRecorder.stop();
+                    }
+                }, 1000);
+            });
+        })();
 
         // Trio Demo Video Play/Pause buttons
         document.querySelectorAll('.play-pill-btn[data-video-target]').forEach(btn => {
@@ -4462,7 +4727,7 @@ $csrfToken = auth_csrf_token();
 
             document.addEventListener('click', (e) => {
                 const trigger = e.target.closest(
-                    '.btn, .drop-pick-btn, .url-search-btn, .url-clear-btn, .bg-toggle-btn, .target-combobox, .play-pill-btn, .bento-lang-btn, .switcher-tab, .seo-pill, .mobile-menu-btn, .nav-link, .scroll-top-bubble, .billing-cycle-btn, .quota-action-link'
+                    '.btn, .drop-pick-btn, .mic-record-btn, .url-search-btn, .url-clear-btn, .bg-toggle-btn, .target-combobox, .play-pill-btn, .bento-lang-btn, .switcher-tab, .seo-pill, .mobile-menu-btn, .nav-link, .scroll-top-bubble, .billing-cycle-btn, .quota-action-link'
                 );
                 if (!trigger || trigger.disabled) return;
                 let x = e.clientX;

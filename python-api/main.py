@@ -218,6 +218,27 @@ except ImportError:
     download_video_from_url = None  # type: ignore[assignment]
     inspect_video_url = None  # type: ignore[assignment]
 
+try:
+    from en_vi_enhancer import (
+        build_bilingual_whisper_options,
+        build_plain_txt_transcript,
+        is_clean_vietnamese_sentence,
+        normalize_source_lang,
+        normalize_split_mode,
+        polish_vietnamese_subtitle,
+        prepare_text_for_en_vi_translation,
+        transcribe_with_split_windows,
+    )
+except ImportError:
+    build_bilingual_whisper_options = None  # type: ignore[assignment]
+    build_plain_txt_transcript = None  # type: ignore[assignment]
+    is_clean_vietnamese_sentence = None  # type: ignore[assignment]
+    normalize_source_lang = None  # type: ignore[assignment]
+    normalize_split_mode = None  # type: ignore[assignment]
+    polish_vietnamese_subtitle = None  # type: ignore[assignment]
+    prepare_text_for_en_vi_translation = None  # type: ignore[assignment]
+    transcribe_with_split_windows = None  # type: ignore[assignment]
+
 
 def _prewarm_model_background() -> None:
     if os.environ.get("DISABLE_MODEL_PREWARM") == "1":
@@ -249,6 +270,8 @@ class VideoRequest(BaseModel):
     denoise: bool = True
     detect_events: bool = True
     fast_mode: bool = True
+    source_lang: str = "auto"
+    split_mode: str = "auto"
 
 
 class UrlRequest(BaseModel):
@@ -481,11 +504,20 @@ MYMEMORY_LOCALE_MAP = {
 def translate_to_vietnamese(
     text: str, source_lang: str, google_translator: Any
 ) -> str:
+    clean_input = (
+        prepare_text_for_en_vi_translation(text)
+        if prepare_text_for_en_vi_translation is not None
+        else text
+    )
     try:
         if google_translator is not None:
-            translated = google_translator.translate(text)
+            translated = google_translator.translate(clean_input)
             if translated:
-                return translated
+                return (
+                    polish_vietnamese_subtitle(translated)
+                    if polish_vietnamese_subtitle is not None
+                    else translated
+                )
     except Exception as google_error:
         print(f"GoogleTranslator failed ({google_error}), trying MyMemoryTranslator...")
         source_locale = MYMEMORY_LOCALE_MAP.get(source_lang, source_lang or "en-US")
@@ -493,9 +525,13 @@ def translate_to_vietnamese(
             if MyMemoryTranslator is not None:
                 fallback = MyMemoryTranslator(
                     source=source_locale, target="vi-VN"
-                ).translate(text)
+                ).translate(clean_input)
                 if fallback:
-                    return fallback
+                    return (
+                        polish_vietnamese_subtitle(fallback)
+                        if polish_vietnamese_subtitle is not None
+                        else fallback
+                    )
         except Exception as fallback_error:
             print(f"MyMemoryTranslator fallback failed: {fallback_error}")
     return text
@@ -603,6 +639,17 @@ def generate_subtitle(req: VideoRequest):
             cleaned_wav = extract_fast_audio_wav(video_path, denoise=False, fast_mode=True)
         audio_input = str(cleaned_wav) if cleaned_wav is not None else str(video_path)
 
+        req_source_lang = (
+            normalize_source_lang(req.source_lang)
+            if normalize_source_lang is not None
+            else "auto"
+        )
+        req_split_mode = (
+            normalize_split_mode(req.split_mode)
+            if normalize_split_mode is not None
+            else "auto"
+        )
+
         # [Nhiem vu 1 - Van Dinh Ninh & Nhiem vu 6 - Duong Anh Tai] Cau hinh Whisper chinh xac + tang toc toi da
         if get_accurate_whisper_kwargs is not None:
             whisper_kwargs = get_accurate_whisper_kwargs()
@@ -614,9 +661,26 @@ def generate_subtitle(req: VideoRequest):
         else:
             whisper_kwargs = {"beam_size": 1 if req.fast_mode else 5}
 
-        segments_iter, info = get_model().transcribe(audio_input, **whisper_kwargs)
-        raw_segments = list(segments_iter)
-        detected_lang = getattr(info, "language", "auto") or "auto"
+        if build_bilingual_whisper_options is not None:
+            whisper_kwargs = build_bilingual_whisper_options(
+                whisper_kwargs, source_lang=req_source_lang
+            )
+
+        if req_split_mode != "auto" and transcribe_with_split_windows is not None:
+            raw_segments, detected_lang = transcribe_with_split_windows(
+                audio_input,
+                get_model(),
+                whisper_kwargs,
+                source_lang=req_source_lang,
+                split_mode=req_split_mode,
+            )
+            detected_lang = detected_lang or req_source_lang or "auto"
+        else:
+            segments_iter, info = get_model().transcribe(audio_input, **whisper_kwargs)
+            raw_segments = list(segments_iter)
+            detected_lang = getattr(info, "language", None) or (
+                req_source_lang if req_source_lang in {"vi", "en"} else "auto"
+            )
 
         # [Nhiem vu 1 & 2 - Van Dinh Ninh] Tach cau doc nhanh/niu tu & khoi phuc loi bai hat bi VAD bo sot
         if refine_and_split_segments is not None:
@@ -647,8 +711,24 @@ def generate_subtitle(req: VideoRequest):
             if getattr(cue, "is_audio_event", False):
                 continue
 
+            if (
+                req_source_lang == "vi"
+                and is_clean_vietnamese_sentence is not None
+                and is_clean_vietnamese_sentence(txt)
+            ):
+                detected_langs_set.add("vi")
+                continue
+
             if detect_segment_language is not None and needs_vietnamese_translation is not None:
                 seg_lang = detect_segment_language(txt, default_lang=detected_lang)
+                if (
+                    req_source_lang == "en"
+                    and (
+                        is_clean_vietnamese_sentence is None
+                        or not is_clean_vietnamese_sentence(txt)
+                    )
+                ):
+                    seg_lang = "en"
                 detected_langs_set.add(seg_lang)
                 if needs_vietnamese_translation(txt, seg_lang):
                     to_translate.append((idx, txt, seg_lang))
@@ -678,6 +758,7 @@ def generate_subtitle(req: VideoRequest):
                     final_texts[idx] = f"♪ {trans_txt} ♪" if getattr(cues[idx], "is_lyric", False) else trans_txt
 
         srt_path = video_path.with_suffix(".srt")
+        txt_path = video_path.with_suffix(".txt")
         db_cues: list[dict[str, Any]] = []
         with srt_path.open("w", encoding="utf-8") as srt_file:
             for index, (cue, text) in enumerate(zip(cues, final_texts), start=1):
@@ -694,6 +775,9 @@ def generate_subtitle(req: VideoRequest):
                         "content_vi": text,
                     }
                 )
+        if build_plain_txt_transcript is not None:
+            txt_content = build_plain_txt_transcript(cues, final_texts)
+            txt_path.write_text(txt_content, encoding="utf-8")
     except Exception as error:
         return {
             "status": "error",
@@ -725,6 +809,7 @@ def generate_subtitle(req: VideoRequest):
         "detected_languages": langs_summary,
         "elapsed_sec": elapsed_sec,
         "srt_path": str(srt_path),
+        "txt_path": str(txt_path),
     }
 
 

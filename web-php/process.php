@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $user = auth_current_user();
-$allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm'];
+$allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'm4a', 'mp3', 'wav', 'ogg', 'aac'];
 $uploadDir = __DIR__ . '/uploads/';
 if (!is_dir($uploadDir) && !mkdir($uploadDir, 0777, true) && !is_dir($uploadDir)) {
     die("Không thể tạo thư mục uploads.");
@@ -116,11 +116,18 @@ if ($hasUploadedFile) {
 
 // Hạng Free chỉ sử dụng nhận diện & dịch cơ bản; chỉ Plus & Pro mới được bật bộ tăng tốc & AI nâng cao.
 $allowAdvancedAi = (bool) ($perms['allow_advanced_ai'] ?? false);
+$rawSourceLang = strtolower(trim((string) ($_POST['source_lang'] ?? 'auto')));
+$sourceLang = in_array($rawSourceLang, ['auto', 'en', 'vi', 'mixed'], true) ? $rawSourceLang : 'auto';
+$rawSplitMode = strtolower(trim((string) ($_POST['split_mode'] ?? 'auto')));
+$splitMode = in_array($rawSplitMode, ['auto', 'silence', 'fixed'], true) ? $rawSplitMode : 'auto';
+
 $payload = json_encode([
     'video_path' => $videoFullPath,
     'denoise' => $allowAdvancedAi && isset($_POST['denoise']),
     'detect_events' => $allowAdvancedAi && isset($_POST['detect_events']),
     'fast_mode' => $allowAdvancedAi && isset($_POST['fast_mode']),
+    'source_lang' => $sourceLang,
+    'split_mode' => $splitMode,
 ], JSON_UNESCAPED_SLASHES);
 if ($payload === false) {
     @unlink($videoFullPath);
@@ -156,18 +163,22 @@ if ($srtContent === false) {
 }
 
 $cues = [];
+$txtBlocks = [];
 $blocks = preg_split('/\R\R+/', trim($srtContent)) ?: [];
 foreach ($blocks as $block) {
     $lines = preg_split('/\R/', trim($block)) ?: [];
     if (count($lines) >= 3) {
         $timeRange = trim($lines[1]);
         $text = implode("\n", array_slice($lines, 2));
-        $timeRange = preg_replace(
+        $vttRange = preg_replace(
             '/(\d{2}:\d{2}:\d{2}),(\d{3})/',
             '$1.$2',
             $timeRange
         ) ?? $timeRange;
-        $cues[] = $timeRange . "\n" . $text;
+        $cues[] = $vttRange . "\n" . $text;
+        $shortRange = preg_replace('/(\d{2}:\d{2}:\d{2}),\d{3}/', '$1', $timeRange) ?? $timeRange;
+        $shortRange = str_replace('-->', '-', $shortRange);
+        $txtBlocks[] = "[{$shortRange}]\n{$text}";
     }
 }
 $vttContent = "WEBVTT\n\n" . implode("\n\n", $cues) . "\n";
@@ -175,6 +186,8 @@ if (file_put_contents($uploadDir . $baseName . '.vtt', $vttContent) === false) {
     @unlink($videoFullPath);
     die("Không thể lưu file phụ đề VTT.");
 }
+$txtContent = $txtBlocks ? (implode("\n\n", $txtBlocks) . "\n") : '';
+@file_put_contents($uploadDir . $baseName . '.txt', $txtContent);
 
 if (is_array($user) && isset($user['id'])) {
     auth_increment_usage((string) $user['id']);
