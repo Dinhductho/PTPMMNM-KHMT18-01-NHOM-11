@@ -4,3 +4,4 @@ faster-whisper
 av>=11,<16
 deep-translator
 pydantic
+yt-dlp

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/includes/auth.php';
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     die("Phương thức không hợp lệ.");
@@ -8,6 +10,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm'];
 $id = preg_replace('/[^a-zA-Z0-9_]/', '', $_POST['id'] ?? '');
+$isDemoProject = in_array($id, ['vid_demo_64s', 'vid_demo_short'], true);
+if (!$isDemoProject && auth_current_user() === null) {
+    http_response_code(401);
+    die("Vui lòng đăng nhập để lưu chỉnh sửa phụ đề của dự án này.");
+}
 $ext = preg_replace('/[^a-zA-Z0-9]/', '', strtolower($_POST['ext'] ?? 'mp4'));
 $times = $_POST['times'] ?? [];
 $texts = $_POST['texts'] ?? [];

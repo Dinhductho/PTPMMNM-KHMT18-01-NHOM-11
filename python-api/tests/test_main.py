@@ -241,6 +241,96 @@ class SubtitleApiTddTests(unittest.TestCase):
             test_video.unlink(missing_ok=True)
             test_srt.unlink(missing_ok=True)
 
+    def test_url_validator_allows_only_youtube_and_tiktok(self):
+        """[security-and-code-review] Chỉ cho phép liên kết YouTube/TikTok hợp lệ, chặn SSRF."""
+        from url_downloader import validate_video_url
+
+        url_yt, plat_yt = validate_video_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        self.assertEqual(plat_yt, "youtube")
+        self.assertTrue(url_yt.startswith("https://"))
+
+        _, plat_short = validate_video_url("https://youtu.be/dQw4w9WgXcQ")
+        self.assertEqual(plat_short, "youtube")
+
+        _, plat_tt = validate_video_url("https://www.tiktok.com/@creator/video/1234567890")
+        self.assertEqual(plat_tt, "tiktok")
+
+        _, plat_vm = validate_video_url("https://vm.tiktok.com/ZM12345/")
+        self.assertEqual(plat_vm, "tiktok")
+
+        for bad_url in (
+            "",
+            "file:///C:/Windows/win.ini",
+            "http://127.0.0.1:8000/health",
+            "https://192.168.1.1/video.mp4",
+            "https://example.com/video.mp4",
+            "javascript:alert(1)",
+        ):
+            with self.assertRaises(ValueError):
+                validate_video_url(bad_url)
+
+    def test_inspect_url_endpoint_returns_video_metadata(self):
+        """[tdd-red-green-refactor] POST /inspect-url trả về metadata video YouTube/TikTok."""
+        with patch("url_downloader.yt_dlp.YoutubeDL") as mock_ydl_cls:
+            instance = MagicMock()
+            instance.extract_info.return_value = {
+                "title": "Demo English Speech",
+                "duration": 64,
+                "uploader": "Group 11 Channel",
+                "thumbnail": "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+                "webpage_url": "https://www.youtube.com/watch?v=abc",
+            }
+            mock_ydl_cls.return_value.__enter__.return_value = instance
+
+            res = main.inspect_url(main.UrlRequest(video_url="https://www.youtube.com/watch?v=abc"))
+            self.assertEqual(res["status"], "success")
+            self.assertEqual(res["platform"], "youtube")
+            self.assertEqual(res["title"], "Demo English Speech")
+            self.assertEqual(res["duration_text"], "01:04")
+
+    def test_download_url_endpoint_saves_inside_uploads(self):
+        """[security-and-code-review] POST /download-url tải video an toàn vào web-php/uploads."""
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        video_id = "vid_tdd_url_demo"
+        expected_file = uploads_dir / f"{video_id}.mp4"
+
+        def fake_extract_info(url, download=True):
+            if download:
+                expected_file.write_bytes(b"fake-downloaded-mp4")
+            return {
+                "title": "TikTok Demo Clip",
+                "ext": "mp4",
+                "duration": 15,
+            }
+
+        try:
+            with patch("url_downloader.yt_dlp.YoutubeDL") as mock_ydl_cls:
+                instance = MagicMock()
+                instance.extract_info.side_effect = fake_extract_info
+                mock_ydl_cls.return_value.__enter__.return_value = instance
+
+                res = main.download_url(
+                    main.UrlDownloadRequest(
+                        video_url="https://www.tiktok.com/@demo/video/987654321",
+                        video_id=video_id,
+                    )
+                )
+                self.assertEqual(res["status"], "success")
+                self.assertEqual(res["video_id"], video_id)
+                self.assertEqual(res["ext"], "mp4")
+                self.assertTrue(Path(res["video_path"]).resolve().is_relative_to(uploads_dir.resolve()))
+
+            bad_id_res = main.download_url(
+                main.UrlDownloadRequest(
+                    video_url="https://www.youtube.com/watch?v=abc",
+                    video_id="../escape",
+                )
+            )
+            self.assertEqual(bad_id_res["status"], "error")
+        finally:
+            expected_file.unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()

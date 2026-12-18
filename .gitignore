@@ -37,10 +37,12 @@ models/
 .cache/
 huggingface/
 
-# 6. Bien moi truong & Cau hinh may ca nhan
+# 6. Bien moi truong & Cau hinh may ca nhan / Runtime user store / Vercel link
 .env
 .env.*
 !.env.example
+data/
+.vercel/
 
 # 7. Metadata He dieu hanh & IDE
 .vscode/

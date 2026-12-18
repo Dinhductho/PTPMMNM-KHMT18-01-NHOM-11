@@ -199,6 +199,12 @@ except ImportError:
     get_optimal_cpu_workers = None
     translate_batch_fast = None
 
+try:
+    from url_downloader import download_video_from_url, inspect_video_url
+except ImportError:
+    download_video_from_url = None  # type: ignore[assignment]
+    inspect_video_url = None  # type: ignore[assignment]
+
 
 app = FastAPI()
 model: Any = None
@@ -211,6 +217,15 @@ class VideoRequest(BaseModel):
     fast_mode: bool = True
 
 
+class UrlRequest(BaseModel):
+    video_url: str
+
+
+class UrlDownloadRequest(BaseModel):
+    video_url: str
+    video_id: str | None = None
+
+
 @app.get("/")
 def root():
     return {
@@ -218,6 +233,8 @@ def root():
         "service": "Subtitle API",
         "endpoints": {
             "generate": "POST /generate",
+            "inspect_url": "POST /inspect-url",
+            "download_url": "POST /download-url",
             "health": "GET /health",
         },
     }
@@ -226,6 +243,38 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.post("/inspect-url")
+def inspect_url(req: UrlRequest):
+    if inspect_video_url is None:
+        return {"status": "error", "message": "Mô-đun kiểm tra liên kết chưa sẵn sàng."}
+    try:
+        return inspect_video_url(req.video_url)
+    except ValueError as err:
+        return {"status": "error", "message": str(err)}
+    except Exception as err:
+        return {"status": "error", "message": f"Không thể tìm thấy video từ liên kết: {err}"}
+
+
+@app.post("/download-url")
+def download_url(req: UrlDownloadRequest):
+    if download_video_from_url is None:
+        return {"status": "error", "message": "Mô-đun tải video từ liên kết chưa sẵn sàng."}
+    uploads_root = (WEB_ROOT / "uploads").resolve()
+    try:
+        saved_path, meta = download_video_from_url(
+            req.video_url, uploads_root, req.video_id
+        )
+        return {
+            "status": "success",
+            "video_path": str(saved_path),
+            **meta,
+        }
+    except ValueError as err:
+        return {"status": "error", "message": str(err)}
+    except Exception as err:
+        return {"status": "error", "message": f"Không thể tải video từ liên kết: {err}"}
 
 
 def get_model() -> Any:
