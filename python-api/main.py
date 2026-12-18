@@ -528,7 +528,28 @@ def _polish_out(text: str) -> str:
     return polish_vietnamese_subtitle(text) if polish_vietnamese_subtitle is not None else text
 
 
+_GOOGLE_RATE_LOCK = threading.Lock()
+_LAST_GOOGLE_CALL_AT = 0.0
+_MIN_GOOGLE_GAP_SEC = 0.26
+
+
+def _respect_google_rate_limit(translator_obj: Any) -> None:
+    """Giữ tốc độ <= 3.8 req/s với GoogleTranslate thật (tránh lỗi 5 req/s), miễn ngủ khi đang mock."""
+    global _LAST_GOOGLE_CALL_AT
+    if type(translator_obj).__module__.startswith("unittest.mock") or (
+        GoogleTranslator is not None and type(GoogleTranslator).__module__.startswith("unittest.mock")
+    ):
+        return
+    with _GOOGLE_RATE_LOCK:
+        now = time.monotonic()
+        wait = _MIN_GOOGLE_GAP_SEC - (now - _LAST_GOOGLE_CALL_AT)
+        if wait > 0:
+            time.sleep(wait)
+        _LAST_GOOGLE_CALL_AT = time.monotonic()
+
+
 def _google_translate_once(payload: str, src_code: str, default_translator: Any) -> str | None:
+    _respect_google_rate_limit(default_translator)
     if src_code not in ("auto", "mixed", "") and GoogleTranslator is not None:
         return GoogleTranslator(source=src_code, target="vi").translate(payload)
     if default_translator is not None:
@@ -851,7 +872,7 @@ def generate_subtitle(req: VideoRequest):
         # [Nhiem vu 6 - Duong Anh Tai] Luon su dung dich gop lo da luong + bo nho dem LRU de tang toc toi da
         if to_translate:
             if translate_batch_fast is not None:
-                workers = 6 if req.fast_mode else 4
+                workers = 3 if req.fast_mode else 2
                 batch_sz = 12 if req.fast_mode else 8
                 translated_map = translate_batch_fast(
                     to_translate,

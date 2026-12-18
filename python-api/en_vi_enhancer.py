@@ -456,7 +456,8 @@ def transcribe_with_split_windows(
     if is_vocal_mode:
         effective_kwargs.update(
             {
-                "beam_size": max(3, int(effective_kwargs.get("beam_size", 3))),
+                "beam_size": 5,
+                "best_of": 5,
                 "temperature": (0.0, 0.2, 0.4),
                 "vad_filter": False,
                 "repetition_penalty": 1.22,
@@ -518,6 +519,13 @@ def transcribe_with_split_windows(
                 abs_end = round(min(win.end, win.start + float(seg.end)), 3)
                 if abs_end <= abs_start:
                     continue
+                # Chống chồng lấn timestamp tại vùng gối đầu 1.2s giữa 2 cửa sổ liền kề
+                if is_vocal_mode and collected and abs_start < collected[-1].end - 0.15:
+                    if abs_end <= collected[-1].end + 0.3:
+                        continue
+                    abs_start = round(collected[-1].end, 3)
+                    if abs_end <= abs_start + 0.2:
+                        continue
                 shifted_words = None
                 raw_words = getattr(seg, "words", None)
                 if raw_words:
