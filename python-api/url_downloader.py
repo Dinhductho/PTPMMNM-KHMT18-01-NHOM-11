@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import secrets
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -134,22 +138,90 @@ def _require_yt_dlp() -> Any:
     return yt_dlp
 
 
+_BOT_GATE_ERROR_MSG = (
+    "YouTube đang yêu cầu xác minh người dùng (chống bot) với địa chỉ IP máy chủ đám mây. "
+    "Vui lòng tải tệp video/âm thanh (.MP4/.M4A) về máy rồi tải lên trực tiếp, "
+    "hoặc sử dụng ứng dụng chạy cục bộ trên máy của bạn."
+)
+
+
+def _is_bot_gate_error(err: Exception | str) -> bool:
+    msg = str(err or "").lower()
+    return any(
+        marker in msg
+        for marker in (
+            "confirm you're not a bot",
+            "confirm you’re not a bot",
+            "sign in to confirm",
+            "cookies-from-browser",
+            "use --cookies",
+        )
+    )
+
+
+def _apply_optional_cookiefile(ydl_opts: dict[str, Any]) -> None:
+    cookie_path = os.environ.get("YTDLP_COOKIEFILE", "").strip()
+    if cookie_path and Path(cookie_path).is_file():
+        ydl_opts["cookiefile"] = cookie_path
+
+
+def _inspect_via_official_oembed(cleaned_url: str, platform: str) -> dict[str, Any] | None:
+    """Fallback sang API oEmbed chính thức của YouTube/TikTok khi IP đám mây bị yt-dlp yêu cầu xác minh."""
+    endpoint = (
+        "https://www.youtube.com/oembed"
+        if platform == "youtube"
+        else "https://www.tiktok.com/oembed"
+    )
+    oembed_url = f"{endpoint}?{urllib.parse.urlencode({'url': cleaned_url, 'format': 'json'})}"
+    try:
+        req = urllib.request.Request(
+            oembed_url,
+            headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        if not isinstance(data, dict) or not data.get("title"):
+            return None
+        return {
+            "status": "success",
+            "platform": platform,
+            "title": str(data.get("title") or "Video không tiêu đề"),
+            "duration": None,
+            "duration_text": "--:--",
+            "uploader": str(data.get("author_name") or ""),
+            "thumbnail": str(data.get("thumbnail_url") or ""),
+            "webpage_url": cleaned_url,
+            "oembed_fallback": True,
+        }
+    except Exception:
+        return None
+
+
 def inspect_video_url(raw_url: str) -> dict[str, Any]:
     """Truy xuất nhanh tiêu đề, thời lượng, tác giả và ảnh thu nhỏ của video YouTube/TikTok."""
     cleaned_url, platform = validate_video_url(raw_url)
     ydl_mod = _require_yt_dlp()
 
-    ydl_opts = {
+    ydl_opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
         "skip_download": True,
         "socket_timeout": 20,
     }
-    with ydl_mod.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(cleaned_url, download=False)
-        if not isinstance(info, dict):
-            raise RuntimeError("Không thể đọc thông tin từ liên kết video này.")
+    _apply_optional_cookiefile(ydl_opts)
+    try:
+        with ydl_mod.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(cleaned_url, download=False)
+            if not isinstance(info, dict):
+                raise RuntimeError("Không thể đọc thông tin từ liên kết video này.")
+    except Exception as err:
+        oembed = _inspect_via_official_oembed(cleaned_url, platform)
+        if oembed is not None:
+            return oembed
+        if _is_bot_gate_error(err):
+            raise RuntimeError(_BOT_GATE_ERROR_MSG) from err
+        raise
 
     return {
         "status": "success",
@@ -197,12 +269,15 @@ def download_video_from_url(
         }
         if ffmpeg_loc:
             ydl_opts["ffmpeg_location"] = ffmpeg_loc
+        _apply_optional_cookiefile(ydl_opts)
 
         try:
             with ydl_mod.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(cleaned_url, download=True)
-        except Exception:
+        except Exception as err:
             _cleanup_leftover_fragments(uploads_root, chosen_id)
+            if _is_bot_gate_error(err):
+                raise RuntimeError(_BOT_GATE_ERROR_MSG) from err
             if fmt == _COMPACT_FALLBACK_FORMAT:
                 raise
             continue

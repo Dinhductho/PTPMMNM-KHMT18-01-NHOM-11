@@ -848,6 +848,52 @@ class SubtitleApiTddTests(unittest.TestCase):
         self.assertEqual(detect_segment_language("Hola amigos, muchas gracias!", default_lang="auto"), "es")
         self.assertEqual(detect_segment_language("Bonjour tout le monde!", default_lang="auto"), "fr")
 
+    def test_inspect_url_oembed_fallback_and_clean_bot_gate_message(self):
+        """[url_downloader] Khi IP cloud bị YouTube yêu cầu xác minh bot: Tìm video fallback sang oEmbed chính thức và tải về báo lỗi tiếng Việt rõ ràng (không bypass)."""
+        import json
+        from url_downloader import download_video_from_url, inspect_video_url
+
+        class FakeOembedResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps(
+                    {
+                        "title": "BÍCH PHƯƠNG - Bao Giờ Lấy Chồng? [OFFICIAL M/V]",
+                        "author_name": "BÍCH PHƯƠNG",
+                        "thumbnail_url": "https://i.ytimg.com/vi/Hzbr4jMxvBk/hqdefault.jpg",
+                    }
+                ).encode("utf-8")
+
+        with patch("url_downloader.yt_dlp.YoutubeDL") as mock_ydl_cls, patch(
+            "url_downloader.urllib.request.urlopen", return_value=FakeOembedResp()
+        ):
+            cm = MagicMock()
+            inst = MagicMock()
+            inst.extract_info.side_effect = RuntimeError(
+                "ERROR: [youtube] Hzbr4jMxvBk: Sign in to confirm you’re not a bot. Use --cookies-from-browser"
+            )
+            cm.__enter__.return_value = inst
+            mock_ydl_cls.return_value = cm
+
+            info = inspect_video_url("https://www.youtube.com/watch?v=Hzbr4jMxvBk")
+            self.assertEqual(info["status"], "success")
+            self.assertTrue(info.get("oembed_fallback"))
+            self.assertIn("BÍCH PHƯƠNG", info["title"])
+
+            with self.assertRaises(RuntimeError) as ctx:
+                download_video_from_url(
+                    "https://www.youtube.com/watch?v=Hzbr4jMxvBk",
+                    main.WEB_ROOT / "uploads",
+                    video_id="vid_tdd_botgate",
+                )
+            self.assertIn("chống bot", str(ctx.exception))
+            self.assertNotIn("--cookies-from-browser", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
