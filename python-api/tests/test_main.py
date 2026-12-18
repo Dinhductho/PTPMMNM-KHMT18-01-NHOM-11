@@ -745,6 +745,40 @@ class SubtitleApiTddTests(unittest.TestCase):
         # 5. Chặn đứng các câu echo từ prompt cũ
         self.assertIsNotNone(main._HALLUCINATION_RE.fullmatch("Chép lời tất cả các từ được nói và lời bài hát"))
 
+    def test_google_json_endpoints_rotate_and_translate_song_lyrics(self):
+        """[vercel-resilience] Xoay vòng 3 Google JSON endpoints (gtx -> dict-chrome-ex -> webapp) chống lỗi IP datacenter."""
+        import json
+        from unittest.mock import patch as _patch
+        from en_vi_enhancer import translate_via_google_json_endpoints
+
+        calls = []
+
+        class FakeResp:
+            def __init__(self, body: bytes):
+                self._body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return self._body
+
+        def fake_urlopen(req, timeout=8):
+            calls.append(req.full_url)
+            if "client=gtx" in req.full_url:
+                raise RuntimeError("HTTP 429 on gtx")
+            payload = json.dumps([[["Tôi hiểu bạn rõ hơn thế", "I know you better than that", None, None]]]).encode("utf-8")
+            return FakeResp(payload)
+
+        with _patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            translated = translate_via_google_json_endpoints("I know you better than that", source_lang="en")
+        self.assertEqual(translated, "Tôi hiểu bạn rõ hơn thế")
+        self.assertTrue(any("client=gtx" in u for u in calls))
+        self.assertTrue(any("client=dict-chrome-ex" in u for u in calls))
+
 
 if __name__ == "__main__":
     unittest.main()

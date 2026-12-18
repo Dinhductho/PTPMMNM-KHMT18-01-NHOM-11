@@ -683,3 +683,55 @@ def build_plain_txt_transcript(cues: Sequence[Any], texts: Sequence[str]) -> str
         end_str = format_txt_timestamp(getattr(cue, "end", 0.0))
         blocks.append(f"[{start_str} - {end_str}]\n{clean_text}")
     return ("\n\n".join(blocks) + "\n") if blocks else ""
+
+
+_GOOGLE_JSON_ENDPOINTS: tuple[tuple[str, str], ...] = (
+    ("https://translate.googleapis.com/translate_a/single", "gtx"),
+    ("https://clients5.google.com/translate_a/single", "dict-chrome-ex"),
+    ("https://translate.google.com/translate_a/single", "webapp"),
+)
+
+
+def translate_via_google_json_endpoints(
+    text: str,
+    source_lang: str = "auto",
+    timeout: int = 8,
+) -> str | None:
+    """Dịch qua JSON API nhẹ của Google (ít bị chặn IP cloud Vercel hơn HTML /m), thử xoay vòng 3 endpoint."""
+    payload_text = (text or "").strip()
+    if not payload_text:
+        return None
+    sl = to_google_source_code(source_lang)
+    if sl == "mixed" or not sl:
+        sl = "auto"
+
+    for base_url, client_name in _GOOGLE_JSON_ENDPOINTS:
+        try:
+            params = urllib.parse.urlencode(
+                {
+                    "client": client_name,
+                    "sl": sl,
+                    "tl": "vi",
+                    "dt": "t",
+                    "q": payload_text,
+                }
+            )
+            req = urllib.request.Request(
+                f"{base_url}?{params}",
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                    "Accept": "application/json,text/plain,*/*",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw_json = resp.read().decode("utf-8", errors="replace")
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, list) and parsed and isinstance(parsed[0], list):
+                joined = "".join(
+                    str(seg[0]) for seg in parsed[0] if isinstance(seg, list) and seg and seg[0]
+                ).strip()
+                if joined:
+                    return joined
+        except Exception:
+            continue
+    return None

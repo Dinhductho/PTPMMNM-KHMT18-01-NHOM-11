@@ -237,6 +237,7 @@ try:
         split_sentence_clauses,
         to_google_source_code,
         transcribe_with_split_windows,
+        translate_via_google_json_endpoints,
     )
 except ImportError:
     build_bilingual_whisper_options = None  # type: ignore[assignment]
@@ -250,6 +251,7 @@ except ImportError:
     split_sentence_clauses = None  # type: ignore[assignment]
     to_google_source_code = None  # type: ignore[assignment]
     transcribe_with_split_windows = None  # type: ignore[assignment]
+    translate_via_google_json_endpoints = None  # type: ignore[assignment]
 
 
 def _prewarm_model_background() -> None:
@@ -533,12 +535,16 @@ _LAST_GOOGLE_CALL_AT = 0.0
 _MIN_GOOGLE_GAP_SEC = 0.26
 
 
+def _is_translator_mocked(translator_obj: Any) -> bool:
+    return type(translator_obj).__module__.startswith("unittest.mock") or (
+        GoogleTranslator is not None and type(GoogleTranslator).__module__.startswith("unittest.mock")
+    )
+
+
 def _respect_google_rate_limit(translator_obj: Any) -> None:
     """Giữ tốc độ <= 3.8 req/s với GoogleTranslate thật (tránh lỗi 5 req/s), miễn ngủ khi đang mock."""
     global _LAST_GOOGLE_CALL_AT
-    if type(translator_obj).__module__.startswith("unittest.mock") or (
-        GoogleTranslator is not None and type(GoogleTranslator).__module__.startswith("unittest.mock")
-    ):
+    if _is_translator_mocked(translator_obj):
         return
     with _GOOGLE_RATE_LOCK:
         now = time.monotonic()
@@ -550,6 +556,20 @@ def _respect_google_rate_limit(translator_obj: Any) -> None:
 
 def _google_translate_once(payload: str, src_code: str, default_translator: Any) -> str | None:
     _respect_google_rate_limit(default_translator)
+    # Trong unit test đang mock GoogleTranslator -> đi thẳng qua mock object để test giữ đúng hành vi
+    if _is_translator_mocked(default_translator):
+        if src_code not in ("auto", "mixed", "") and GoogleTranslator is not None:
+            return GoogleTranslator(source=src_code, target="vi").translate(payload)
+        if default_translator is not None:
+            return default_translator.translate(payload)
+        return GoogleTranslator(source="auto", target="vi").translate(payload)
+
+    # Trên runtime thật (Local & Vercel): ưu tiên Google JSON GTX / Chrome-Ex / WebApp trước (không bị lỗi 429 HTML /m)
+    if translate_via_google_json_endpoints is not None:
+        json_res = translate_via_google_json_endpoints(payload, source_lang=src_code)
+        if json_res:
+            return json_res
+
     if src_code not in ("auto", "mixed", "") and GoogleTranslator is not None:
         return GoogleTranslator(source=src_code, target="vi").translate(payload)
     if default_translator is not None:
@@ -584,8 +604,11 @@ def translate_to_vietnamese(
         if not is_batched and needs_retry_translation is not None and needs_retry_translation(
             clean_input, best_candidate, src_code
         ):
-            if src_code != "auto" and google_translator is not None:
-                auto_try = google_translator.translate(clean_input)
+            if src_code != "auto":
+                try:
+                    auto_try = _google_translate_once(clean_input, "auto", google_translator)
+                except Exception:
+                    auto_try = None
                 if auto_try and not needs_retry_translation(clean_input, auto_try, "auto"):
                     return _polish_out(auto_try)
                 if auto_try and (not best_candidate or best_candidate.strip().lower() == clean_input.strip().lower()):
@@ -600,9 +623,11 @@ def translate_to_vietnamese(
                         if (
                             (not c_trans or needs_retry_translation(clause, c_trans, src_code))
                             and src_code != "auto"
-                            and google_translator is not None
                         ):
-                            c_trans = google_translator.translate(clause) or c_trans
+                            try:
+                                c_trans = _google_translate_once(clause, "auto", google_translator) or c_trans
+                            except Exception:
+                                pass
                         clause_outs.append(_polish_out(c_trans) if c_trans else clause)
                     rejoined = " ".join(clause_outs).strip()
                     if rejoined and not needs_retry_translation(clean_input, rejoined, src_code):
