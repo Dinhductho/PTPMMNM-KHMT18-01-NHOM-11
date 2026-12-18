@@ -4176,9 +4176,15 @@ $csrfToken = auth_csrf_token();
         const formAlert = document.getElementById('formAlert');
         const formAlertText = document.getElementById('formAlertText');
         const loadingBox = document.getElementById('loading');
-        if (loadingBox && new URLSearchParams(window.location.search).get('preview_loading') === '1') {
-            loadingBox.classList.add('visible');
+
+        // Con mèo Cat Loader CHỈ hiện khi bấm "Dịch video"; luôn ẩn khi mở trang hoặc quay lại bằng nút Back
+        function resetTranslateLoadingState() {
+            if (loadingBox) loadingBox.classList.remove('visible');
+            if (submitBtn) submitBtn.disabled = false;
+            if (submitBtnLabel) submitBtnLabel.textContent = 'Dịch video';
         }
+        resetTranslateLoadingState();
+        window.addEventListener('pageshow', resetTranslateLoadingState);
 
         const videoUrlInput = document.getElementById('videoUrlInput');
         const searchUrlBtn = document.getElementById('searchUrlBtn');
