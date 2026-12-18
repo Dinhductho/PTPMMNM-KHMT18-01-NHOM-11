@@ -8,12 +8,163 @@ declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     session_set_cookie_params([
-        'lifetime' => 86400 * 7,
+        'lifetime' => 86400 * 30,
         'path' => '/',
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
     session_start();
+}
+
+const SUBTITLE_AUTH_COOKIE_NAME = 'subtitle_auth_token';
+
+function auth_send_nocache_headers(): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: Thu, 01 Jan 1970 00:00:00 GMT');
+}
+
+function auth_cookie_secret(): string
+{
+    $env = getenv('SUBTITLE_AUTH_SECRET');
+    if (is_string($env) && $env !== '') {
+        return $env;
+    }
+    return 'subtitle-studio-ai-nhom11-hmac-v1-2026';
+}
+
+function auth_b64url_encode(string $raw): string
+{
+    return rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
+}
+
+function auth_b64url_decode(string $encoded): string|false
+{
+    $padded = strtr($encoded, '-_', '+/');
+    $rem = strlen($padded) % 4;
+    if ($rem !== 0) {
+        $padded .= str_repeat('=', 4 - $rem);
+    }
+    return base64_decode($padded, true);
+}
+
+function auth_set_persistent_cookie(array $publicUser): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    $payload = [
+        'id' => (string) ($publicUser['id'] ?? ''),
+        'name' => (string) ($publicUser['name'] ?? ''),
+        'email' => (string) ($publicUser['email'] ?? ''),
+        'tier' => (string) ($publicUser['tier'] ?? 'free'),
+        'billing_cycle' => $publicUser['billing_cycle'] ?? null,
+        'plan_expires_at' => $publicUser['plan_expires_at'] ?? null,
+        'monthly_usage' => $publicUser['monthly_usage'] ?? ['month' => gmdate('Y-m'), 'videos_processed' => 0],
+        'created_at' => (string) ($publicUser['created_at'] ?? ''),
+        'exp' => time() + (86400 * 30),
+    ];
+    $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false) {
+        return;
+    }
+    $b64 = auth_b64url_encode($json);
+    $sig = hash_hmac('sha256', $b64, auth_cookie_secret());
+    $token = $b64 . '.' . $sig;
+
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    setcookie(SUBTITLE_AUTH_COOKIE_NAME, $token, [
+        'expires' => time() + (86400 * 30),
+        'path' => '/',
+        'secure' => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    $_COOKIE[SUBTITLE_AUTH_COOKIE_NAME] = $token;
+}
+
+function auth_clear_persistent_cookie(): void
+{
+    unset($_COOKIE[SUBTITLE_AUTH_COOKIE_NAME]);
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    setcookie(SUBTITLE_AUTH_COOKIE_NAME, '', [
+        'expires' => time() - 3600,
+        'path' => '/',
+        'secure' => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+function auth_read_persistent_cookie(): ?array
+{
+    $raw = (string) ($_COOKIE[SUBTITLE_AUTH_COOKIE_NAME] ?? '');
+    if ($raw === '' || strpos($raw, '.') === false) {
+        return null;
+    }
+    [$b64, $sig] = explode('.', $raw, 2);
+    $expected = hash_hmac('sha256', $b64, auth_cookie_secret());
+    if (!hash_equals($expected, $sig)) {
+        return null;
+    }
+    $decoded = auth_b64url_decode($b64);
+    if ($decoded === false) {
+        return null;
+    }
+    $payload = json_decode($decoded, true);
+    if (!is_array($payload) || empty($payload['id']) || empty($payload['email'])) {
+        return null;
+    }
+    if ((int) ($payload['exp'] ?? 0) <= time()) {
+        return null;
+    }
+    return auth_sanitize_public_user($payload);
+}
+
+function auth_use_db_api(): bool
+{
+    if (defined('SUBTITLE_AUTH_STORE_PATH')) {
+        return false;
+    }
+    if (getenv('SUBTITLE_DISABLE_DB_API') === '1') {
+        return false;
+    }
+    return true;
+}
+
+function auth_db_post(string $endpoint, array $body): ?array
+{
+    if (!auth_use_db_api()) {
+        return null;
+    }
+    $json = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false) {
+        return null;
+    }
+    $ctx = stream_context_create([
+        'http' => [
+            'method' => 'POST',
+            'header' => "Content-Type: application/json\r\n",
+            'content' => $json,
+            'timeout' => 3.0,
+            'ignore_errors' => true,
+        ],
+    ]);
+    $raw = @file_get_contents('http://127.0.0.1:8000' . $endpoint, false, $ctx);
+    if (!is_string($raw) || $raw === '') {
+        return null;
+    }
+    $data = json_decode($raw, true);
+    return is_array($data) ? $data : null;
 }
 
 function auth_store_path(): string
@@ -210,10 +361,50 @@ function auth_sanitize_public_user(array $user): array
 function auth_current_user(): ?array
 {
     $userId = (string) ($_SESSION['auth_user_id'] ?? '');
+    $cookieUser = auth_read_persistent_cookie();
+
+    if ($userId === '' && $cookieUser !== null) {
+        $userId = (string) $cookieUser['id'];
+        $_SESSION['auth_user_id'] = $userId;
+    }
     if ($userId === '') {
         return null;
     }
 
+    // 1. Uu tien truy van tu co so du lieu SQLite (database/subtitle_app.db qua Python API)
+    $dbRes = auth_db_post('/db/auth/by-id', ['user_id' => $userId]);
+    if (is_array($dbRes) && ($dbRes['status'] ?? '') === 'success') {
+        $dbUser = $dbRes['user'] ?? null;
+        if (is_array($dbUser)) {
+            $_SESSION['auth_user_id'] = (string) $dbUser['id'];
+            auth_set_persistent_cookie($dbUser);
+            return $dbUser;
+        }
+        // Container moi khoi dong (cold start) -> tu dong dong bo lai tu cookie da ky HMAC
+        if ($cookieUser !== null && ($cookieUser['id'] ?? '') === $userId) {
+            $upsertRes = auth_db_post('/db/auth/upsert', [
+                'user_id' => (string) $cookieUser['id'],
+                'name' => (string) $cookieUser['name'],
+                'email' => (string) $cookieUser['email'],
+                'tier' => (string) ($cookieUser['tier'] ?? 'free'),
+                'billing_cycle' => $cookieUser['billing_cycle'] ?? null,
+                'plan_expires_at' => $cookieUser['plan_expires_at'] ?? null,
+                'usage_month' => (string) ($cookieUser['monthly_usage']['month'] ?? gmdate('Y-m')),
+                'videos_processed' => (int) ($cookieUser['monthly_usage']['videos_processed'] ?? 0),
+                'created_at' => (string) ($cookieUser['created_at'] ?? ''),
+            ]);
+            if (is_array($upsertRes) && ($upsertRes['status'] ?? '') === 'success' && is_array($upsertRes['user'] ?? null)) {
+                $restored = $upsertRes['user'];
+                $_SESSION['auth_user_id'] = (string) $restored['id'];
+                auth_set_persistent_cookie($restored);
+                return $restored;
+            }
+        }
+        unset($_SESSION['auth_user_id']);
+        return null;
+    }
+
+    // 2. Fallback JSON store (khi chay CLI unit test hoac backend :8000 tam nghi)
     $found = auth_with_store(function (array &$data, bool &$changed) use ($userId): ?array {
         foreach ($data['users'] as &$user) {
             if (($user['id'] ?? '') === $userId) {
@@ -223,6 +414,30 @@ function auth_current_user(): ?array
         }
         return null;
     }, false);
+
+    if ($found === null && $cookieUser !== null) {
+        $restored = auth_with_store(function (array &$data, bool &$changed) use ($cookieUser): array {
+            $record = [
+                'id' => (string) $cookieUser['id'],
+                'name' => (string) $cookieUser['name'],
+                'email' => (string) $cookieUser['email'],
+                'password_hash' => '',
+                'tier' => (string) ($cookieUser['tier'] ?? 'free'),
+                'billing_cycle' => $cookieUser['billing_cycle'] ?? null,
+                'plan_expires_at' => $cookieUser['plan_expires_at'] ?? null,
+                'monthly_usage' => $cookieUser['monthly_usage'] ?? ['month' => gmdate('Y-m'), 'videos_processed' => 0],
+                'orders' => $cookieUser['orders'] ?? [],
+                'created_at' => (string) ($cookieUser['created_at'] ?? gmdate('c')),
+            ];
+            auth_normalize_user_record($record, $changed);
+            $data['users'][] = $record;
+            $changed = true;
+            return auth_sanitize_public_user($record);
+        }, true);
+        $_SESSION['auth_user_id'] = (string) $restored['id'];
+        auth_set_persistent_cookie($restored);
+        return $restored;
+    }
 
     if ($found === null) {
         unset($_SESSION['auth_user_id']);
@@ -246,7 +461,34 @@ function auth_register(string $name, string $email, string $password): array
         return ['ok' => false, 'code' => 400, 'message' => 'Mật khẩu phải có ít nhất 6 ký tự.'];
     }
 
-    $result = auth_with_store(function (array &$data, bool &$changed) use ($cleanName, $cleanEmail, $password): array {
+    $userId = 'usr_' . bin2hex(random_bytes(8));
+    $passwordHash = password_hash($password, PASSWORD_DEFAULT);
+
+    // Uu tien luu tai khoan vao SQLite Database (database/subtitle_app.db)
+    $dbRes = auth_db_post('/db/auth/register', [
+        'user_id' => $userId,
+        'name' => $cleanName,
+        'email' => $cleanEmail,
+        'password_hash' => $passwordHash,
+    ]);
+    if (is_array($dbRes)) {
+        if (($dbRes['status'] ?? '') === 'success' && is_array($dbRes['user'] ?? null)) {
+            $pubUser = $dbRes['user'];
+            if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            $_SESSION['auth_user_id'] = (string) $pubUser['id'];
+            auth_set_persistent_cookie($pubUser);
+            return ['ok' => true, 'code' => 201, 'user' => $pubUser];
+        }
+        return [
+            'ok' => false,
+            'code' => (int) ($dbRes['code'] ?? 409),
+            'message' => (string) ($dbRes['message'] ?? 'Không thể đăng ký tài khoản.'),
+        ];
+    }
+
+    $result = auth_with_store(function (array &$data, bool &$changed) use ($userId, $cleanName, $cleanEmail, $passwordHash): array {
         foreach ($data['users'] as $existing) {
             if (strtolower((string) ($existing['email'] ?? '')) === $cleanEmail) {
                 return ['ok' => false, 'code' => 409, 'message' => 'Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng email khác.'];
@@ -255,11 +497,10 @@ function auth_register(string $name, string $email, string $password): array
 
         $now = gmdate('c');
         $newUser = [
-            'id' => 'usr_' . bin2hex(random_bytes(8)),
+            'id' => $userId,
             'name' => $cleanName,
             'email' => $cleanEmail,
-            'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-            // Tài khoản mới mặc định thuộc hạng Free
+            'password_hash' => $passwordHash,
             'tier' => 'free',
             'billing_cycle' => null,
             'plan_expires_at' => null,
@@ -281,6 +522,7 @@ function auth_register(string $name, string $email, string $password): array
             session_regenerate_id(true);
         }
         $_SESSION['auth_user_id'] = $result['user']['id'];
+        auth_set_persistent_cookie($result['user']);
     }
 
     return $result;
@@ -291,6 +533,25 @@ function auth_login(string $email, string $password): array
     $cleanEmail = strtolower(trim($email));
     if (!filter_var($cleanEmail, FILTER_VALIDATE_EMAIL) || $password === '') {
         return ['ok' => false, 'code' => 400, 'message' => 'Vui lòng nhập đầy đủ email và mật khẩu hợp lệ.'];
+    }
+
+    $dbRes = auth_db_post('/db/auth/by-email', ['email' => $cleanEmail, 'include_hash' => true]);
+    if (is_array($dbRes) && ($dbRes['status'] ?? '') === 'success') {
+        $userRow = $dbRes['user'] ?? null;
+        if (!is_array($userRow)) {
+            return ['ok' => false, 'code' => 401, 'message' => 'Email hoặc mật khẩu không chính xác.'];
+        }
+        $hash = (string) ($userRow['password_hash'] ?? '');
+        if ($hash === '' || !password_verify($password, $hash)) {
+            return ['ok' => false, 'code' => 401, 'message' => 'Email hoặc mật khẩu không chính xác.'];
+        }
+        $pubUser = auth_sanitize_public_user($userRow);
+        if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
+        $_SESSION['auth_user_id'] = (string) $pubUser['id'];
+        auth_set_persistent_cookie($pubUser);
+        return ['ok' => true, 'code' => 200, 'user' => $pubUser];
     }
 
     $result = auth_with_store(function (array &$data, bool &$changed) use ($cleanEmail, $password): array {
@@ -312,6 +573,7 @@ function auth_login(string $email, string $password): array
             session_regenerate_id(true);
         }
         $_SESSION['auth_user_id'] = $result['user']['id'];
+        auth_set_persistent_cookie($result['user']);
     }
 
     return $result;
@@ -320,6 +582,7 @@ function auth_login(string $email, string $password): array
 function auth_logout(): void
 {
     unset($_SESSION['auth_user_id']);
+    auth_clear_persistent_cookie();
 }
 
 function auth_purchase_plan(string $userId, string $tier, string $cycle, string $paymentMethod = 'vietqr'): array
@@ -340,13 +603,66 @@ function auth_purchase_plan(string $userId, string $tier, string $cycle, string 
     $plan = $catalog[$tier];
     $amountVnd = $cycle === 'yearly' ? (int) $plan['yearly_vnd'] : (int) $plan['monthly_vnd'];
     $durationSpec = $cycle === 'yearly' ? '+365 days' : '+30 days';
+    $nowTs = time();
+    $orderId = 'ORD-' . strtoupper(bin2hex(random_bytes(4)));
+    $createdAt = gmdate('c', $nowTs);
 
-    return auth_with_store(function (array &$data, bool &$changed) use ($userId, $tier, $cycle, $paymentMethod, $amountVnd, $durationSpec): array {
+    if (auth_use_db_api()) {
+        $existingUser = auth_current_user();
+        $baseTs = $nowTs;
+        if (is_array($existingUser) && ($existingUser['tier'] ?? 'free') === $tier && !empty($existingUser['plan_expires_at'])) {
+            $prevTs = strtotime((string) $existingUser['plan_expires_at']);
+            if ($prevTs !== false && $prevTs > $nowTs) {
+                $baseTs = $prevTs;
+            }
+        }
+        $expiresTs = strtotime($durationSpec, $baseTs);
+        $expiresAt = gmdate('c', $expiresTs === false ? $nowTs : $expiresTs);
+
+        $dbRes = auth_db_post('/db/auth/purchase', [
+            'user_id' => $userId,
+            'order_id' => $orderId,
+            'tier' => $tier,
+            'cycle' => $cycle,
+            'amount_vnd' => $amountVnd,
+            'payment_method' => $paymentMethod,
+            'created_at' => $createdAt,
+            'expires_at' => $expiresAt,
+        ]);
+        if (is_array($dbRes)) {
+            if (($dbRes['status'] ?? '') === 'success' && is_array($dbRes['user'] ?? null)) {
+                $updatedUser = $dbRes['user'];
+                auth_set_persistent_cookie($updatedUser);
+                $order = [
+                    'order_id' => $orderId,
+                    'tier' => $tier,
+                    'cycle' => $cycle,
+                    'amount_vnd' => $amountVnd,
+                    'payment_method' => $paymentMethod,
+                    'created_at' => $createdAt,
+                    'expires_at' => $expiresAt,
+                ];
+                return [
+                    'ok' => true,
+                    'code' => 200,
+                    'message' => 'Thanh toán ' . auth_format_vnd($amountVnd) . ' thành công! Tài khoản đã nâng cấp lên hạng ' . strtoupper($tier) . '.',
+                    'order' => $order,
+                    'user' => $updatedUser,
+                ];
+            }
+            return [
+                'ok' => false,
+                'code' => (int) ($dbRes['code'] ?? 404),
+                'message' => (string) ($dbRes['message'] ?? 'Không tìm thấy tài khoản người dùng.'),
+            ];
+        }
+    }
+
+    $res = auth_with_store(function (array &$data, bool &$changed) use ($userId, $tier, $cycle, $paymentMethod, $amountVnd, $durationSpec, $orderId, $createdAt, $nowTs): array {
         foreach ($data['users'] as &$user) {
             if (($user['id'] ?? '') === $userId) {
                 auth_normalize_user_record($user, $changed);
 
-                $nowTs = time();
                 $baseTs = $nowTs;
                 if (($user['tier'] ?? 'free') === $tier && !empty($user['plan_expires_at'])) {
                     $prevTs = strtotime((string) $user['plan_expires_at']);
@@ -358,12 +674,12 @@ function auth_purchase_plan(string $userId, string $tier, string $cycle, string 
                 $expiresAt = gmdate('c', $expiresTs === false ? $nowTs : $expiresTs);
 
                 $order = [
-                    'order_id' => 'ORD-' . strtoupper(bin2hex(random_bytes(4))),
+                    'order_id' => $orderId,
                     'tier' => $tier,
                     'cycle' => $cycle,
                     'amount_vnd' => $amountVnd,
                     'payment_method' => $paymentMethod,
-                    'created_at' => gmdate('c', $nowTs),
+                    'created_at' => $createdAt,
                     'expires_at' => $expiresAt,
                 ];
 
@@ -387,16 +703,28 @@ function auth_purchase_plan(string $userId, string $tier, string $cycle, string 
         }
         return ['ok' => false, 'code' => 404, 'message' => 'Không tìm thấy tài khoản người dùng.'];
     }, true);
+
+    if ($res['ok'] && isset($res['user'])) {
+        auth_set_persistent_cookie($res['user']);
+    }
+    return $res;
 }
 
 function auth_increment_usage(string $userId): void
 {
+    $dbRes = auth_db_post('/db/auth/increment-usage', ['user_id' => $userId]);
+    if (is_array($dbRes) && ($dbRes['status'] ?? '') === 'success' && is_array($dbRes['user'] ?? null)) {
+        auth_set_persistent_cookie($dbRes['user']);
+        return;
+    }
+
     auth_with_store(function (array &$data, bool &$changed) use ($userId): void {
         foreach ($data['users'] as &$user) {
             if (($user['id'] ?? '') === $userId) {
                 auth_normalize_user_record($user, $changed);
                 $user['monthly_usage']['videos_processed'] = (int) ($user['monthly_usage']['videos_processed'] ?? 0) + 1;
                 $changed = true;
+                auth_set_persistent_cookie(auth_sanitize_public_user($user));
                 return;
             }
         }

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth.php';
 
+auth_send_nocache_headers();
 $currentUser = auth_current_user();
 $userPerms = auth_user_permissions($currentUser);
 

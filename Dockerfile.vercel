@@ -6,6 +6,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PIP_BREAK_SYSTEM_PACKAGES=1 \
     PORT=80 \
     PHP_CLI_SERVER_WORKERS=4 \
+    WHISPER_MODEL_SIZE=base \
+    SUBTITLE_DB_PATH=/app/database/subtitle_app.db \
     SUBTITLE_AUTH_STORE_PATH=/tmp/subtitle_users.json
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -37,8 +39,8 @@ COPY demo-evidence /app/demo-evidence
 COPY database /app/database
 COPY docker/start.sh /app/start.sh
 
-RUN mkdir -p /app/web-php/uploads /app/data \
-    && chmod -R 777 /app/web-php/uploads /app/data \
+RUN mkdir -p /app/web-php/uploads /app/data /app/database \
+    && chmod -R 777 /app/web-php/uploads /app/data /app/database \
     && sed -i 's/\r$//' /app/start.sh \
     && chmod +x /app/start.sh
 

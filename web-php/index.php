@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth.php';
 
+auth_send_nocache_headers();
 $currentUser = auth_current_user();
 $userPerms = auth_user_permissions($currentUser);
 $planCatalog = auth_plan_catalog();
@@ -4888,6 +4889,33 @@ $csrfToken = auth_csrf_token();
             if ((authQuery === 'login' || authQuery === 'register') && !currentUserState) {
                 openAuthModal(authQuery);
             }
+
+            async function syncAuthStateFromServer() {
+                try {
+                    const resp = await fetch(`auth_action.php?_=${Date.now()}`, {
+                        method: 'GET',
+                        credentials: 'same-origin',
+                        cache: 'no-store'
+                    });
+                    if (!resp.ok) return;
+                    const data = await resp.json();
+                    if (data && data.status === 'success' && data.permissions) {
+                        applyUserStateToUI(data.user || null, data.permissions, data.csrf_token);
+                    }
+                } catch {}
+            }
+
+            // Giu nguyen trang thai tai khoan khi bam Back / Forward (BFCache) hoac mo lai app
+            window.addEventListener('pageshow', (e) => {
+                if (e.persisted) {
+                    syncAuthStateFromServer();
+                }
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    syncAuthStateFromServer();
+                }
+            });
         })();
     </script>
 </body>

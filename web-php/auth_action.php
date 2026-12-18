@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth.php';
 
+auth_send_nocache_headers();
 header('Content-Type: application/json; charset=utf-8');
 
 $rawBody = file_get_contents('php://input');

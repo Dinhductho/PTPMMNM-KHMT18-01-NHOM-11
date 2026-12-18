@@ -3,9 +3,11 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -173,12 +175,19 @@ try:
     from multilingual_noise import (
         denoise_mixed_audio,
         detect_segment_language,
+        extract_fast_audio_wav,
         needs_vietnamese_translation,
     )
 except ImportError:
     denoise_mixed_audio = None
     detect_segment_language = None
+    extract_fast_audio_wav = None
     needs_vietnamese_translation = None
+
+try:
+    import db as subtitle_db
+except ImportError:
+    subtitle_db = None  # type: ignore[assignment]
 
 try:
     from speech_accuracy_events import (
@@ -206,8 +215,29 @@ except ImportError:
     inspect_video_url = None  # type: ignore[assignment]
 
 
-app = FastAPI()
+def _prewarm_model_background() -> None:
+    if os.environ.get("DISABLE_MODEL_PREWARM") == "1":
+        return
+    try:
+        get_model()
+    except Exception as exc:
+        print(f"[prewarm] Bo qua nap truoc model: {exc}")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if subtitle_db is not None:
+        try:
+            subtitle_db.init_db()
+        except Exception as exc:
+            print(f"[db] Khoi tao SQLite canh bao: {exc}")
+    threading.Thread(target=_prewarm_model_background, daemon=True).start()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 model: Any = None
+_MODEL_LOCK = threading.Lock()
 
 
 class VideoRequest(BaseModel):
@@ -224,6 +254,46 @@ class UrlRequest(BaseModel):
 class UrlDownloadRequest(BaseModel):
     video_url: str
     video_id: str | None = None
+
+
+class DbRegisterRequest(BaseModel):
+    user_id: str
+    name: str
+    email: str
+    password_hash: str
+
+
+class DbEmailLookupRequest(BaseModel):
+    email: str
+    include_hash: bool = False
+
+
+class DbIdLookupRequest(BaseModel):
+    user_id: str
+
+
+class DbUpsertUserRequest(BaseModel):
+    user_id: str
+    name: str
+    email: str
+    tier: str = "free"
+    billing_cycle: str | None = None
+    plan_expires_at: str | None = None
+    usage_month: str = ""
+    videos_processed: int = 0
+    password_hash: str = ""
+    created_at: str = ""
+
+
+class DbPurchaseRequest(BaseModel):
+    user_id: str
+    order_id: str
+    tier: str
+    cycle: str
+    amount_vnd: int
+    payment_method: str
+    created_at: str
+    expires_at: str
 
 
 @app.get("/")
@@ -243,6 +313,90 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.post("/db/auth/register")
+def db_auth_register(req: DbRegisterRequest):
+    if subtitle_db is None:
+        return {"status": "error", "code": 500, "message": "Database module chưa sẵn sàng."}
+    try:
+        user = subtitle_db.db_register_user(
+            user_id=req.user_id,
+            name=req.name,
+            email=req.email,
+            password_hash=req.password_hash,
+        )
+        return {"status": "success", "user": user}
+    except ValueError as err:
+        if str(err) == "DUPLICATE_EMAIL":
+            return {
+                "status": "error",
+                "code": 409,
+                "message": "Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng email khác.",
+            }
+        return {"status": "error", "code": 400, "message": str(err)}
+
+
+@app.post("/db/auth/by-email")
+def db_auth_by_email(req: DbEmailLookupRequest):
+    if subtitle_db is None:
+        return {"status": "error", "message": "Database module chưa sẵn sàng."}
+    user = subtitle_db.db_get_user_by_email(req.email, include_hash=req.include_hash)
+    return {"status": "success", "user": user}
+
+
+@app.post("/db/auth/by-id")
+def db_auth_by_id(req: DbIdLookupRequest):
+    if subtitle_db is None:
+        return {"status": "error", "message": "Database module chưa sẵn sàng."}
+    user = subtitle_db.db_get_user_by_id(req.user_id)
+    return {"status": "success", "user": user}
+
+
+@app.post("/db/auth/upsert")
+def db_auth_upsert(req: DbUpsertUserRequest):
+    if subtitle_db is None:
+        return {"status": "error", "message": "Database module chưa sẵn sàng."}
+    user = subtitle_db.db_upsert_user(
+        user_id=req.user_id,
+        name=req.name,
+        email=req.email,
+        tier=req.tier,
+        billing_cycle=req.billing_cycle,
+        plan_expires_at=req.plan_expires_at,
+        usage_month=req.usage_month,
+        videos_processed=req.videos_processed,
+        password_hash=req.password_hash,
+        created_at=req.created_at,
+    )
+    return {"status": "success", "user": user}
+
+
+@app.post("/db/auth/purchase")
+def db_auth_purchase(req: DbPurchaseRequest):
+    if subtitle_db is None:
+        return {"status": "error", "message": "Database module chưa sẵn sàng."}
+    user = subtitle_db.db_purchase_plan(
+        user_id=req.user_id,
+        order_id=req.order_id,
+        tier=req.tier,
+        cycle=req.cycle,
+        amount_vnd=req.amount_vnd,
+        payment_method=req.payment_method,
+        created_at=req.created_at,
+        expires_at=req.expires_at,
+    )
+    if user is None:
+        return {"status": "error", "code": 404, "message": "Không tìm thấy tài khoản người dùng."}
+    return {"status": "success", "user": user}
+
+
+@app.post("/db/auth/increment-usage")
+def db_auth_increment_usage(req: DbIdLookupRequest):
+    if subtitle_db is None:
+        return {"status": "error", "message": "Database module chưa sẵn sàng."}
+    user = subtitle_db.db_increment_usage(req.user_id)
+    return {"status": "success", "user": user}
 
 
 @app.post("/inspect-url")
@@ -279,23 +433,25 @@ def download_url(req: UrlDownloadRequest):
 
 def get_model() -> Any:
     global model
-    if model is None:
-        if WhisperModel is None:
-            raise RuntimeError(
-                "Chưa cài đặt thư viện faster-whisper. Hãy chạy: pip install -r python-api/requirements.txt"
-            )
-        if get_optimal_cpu_workers is not None:
-            cpu_threads, num_workers = get_optimal_cpu_workers()
-            model = WhisperModel(
-                "small",
-                device="cpu",
-                compute_type="int8",
-                cpu_threads=cpu_threads,
-                num_workers=num_workers,
-            )
-        else:
-            model = WhisperModel("small", device="cpu", compute_type="int8")
-    return model
+    with _MODEL_LOCK:
+        if model is None:
+            if WhisperModel is None:
+                raise RuntimeError(
+                    "Chưa cài đặt thư viện faster-whisper. Hãy chạy: pip install -r python-api/requirements.txt"
+                )
+            model_size = os.environ.get("WHISPER_MODEL_SIZE", "base").strip() or "base"
+            if get_optimal_cpu_workers is not None:
+                cpu_threads, num_workers = get_optimal_cpu_workers()
+                model = WhisperModel(
+                    model_size,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=cpu_threads,
+                    num_workers=num_workers,
+                )
+            else:
+                model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        return model
 
 
 def format_time(seconds: float) -> str:
@@ -355,19 +511,23 @@ def generate_subtitle(req: VideoRequest):
 
     cleaned_wav: Path | None = None
     try:
-        # [Nhiem vu 5 - Dinh Duc Tho] Loc tap am nen da ngon ngu truoc khi dua vao Whisper
+        # [Nhiem vu 5 & Speedup] Loc tap am hoac tach audio 16kHz mono sieu nhanh qua FFmpeg -threads 0
         if req.denoise and denoise_mixed_audio is not None:
-            cleaned_wav = denoise_mixed_audio(video_path)
+            cleaned_wav = denoise_mixed_audio(video_path, fast_mode=req.fast_mode)
+        elif extract_fast_audio_wav is not None:
+            cleaned_wav = extract_fast_audio_wav(video_path, denoise=False, fast_mode=True)
         audio_input = str(cleaned_wav) if cleaned_wav is not None else str(video_path)
 
-        # [Nhiem vu 1 - Van Dinh Ninh & Nhiem vu 6 - Duong Anh Tai] Cau hinh Whisper chinh xac + toc do cao
+        # [Nhiem vu 1 - Van Dinh Ninh & Nhiem vu 6 - Duong Anh Tai] Cau hinh Whisper chinh xac + tang toc toi da
         if get_accurate_whisper_kwargs is not None:
             whisper_kwargs = get_accurate_whisper_kwargs()
             if req.fast_mode:
-                whisper_kwargs["beam_size"] = 2
-                whisper_kwargs["best_of"] = 2
+                whisper_kwargs["beam_size"] = 1
+                whisper_kwargs["best_of"] = 1
+                whisper_kwargs["temperature"] = 0.0
+                whisper_kwargs["condition_on_previous_text"] = False
         else:
-            whisper_kwargs = {"beam_size": 2 if req.fast_mode else 5}
+            whisper_kwargs = {"beam_size": 1 if req.fast_mode else 5}
 
         segments_iter, info = get_model().transcribe(audio_input, **whisper_kwargs)
         raw_segments = list(segments_iter)
@@ -377,7 +537,7 @@ def generate_subtitle(req: VideoRequest):
         if refine_and_split_segments is not None:
             cues = refine_and_split_segments(raw_segments)
             if req.detect_events and detect_acoustic_events_in_gaps is not None:
-                cues = detect_acoustic_events_in_gaps(str(video_path), cues)
+                cues = detect_acoustic_events_in_gaps(audio_input, cues)
         else:
             cues = [
                 type("Cue", (), {"start": s.start, "end": s.end, "text": s.text.strip(), "is_audio_event": False})()
@@ -410,12 +570,16 @@ def generate_subtitle(req: VideoRequest):
                 detected_langs_set.add(detected_lang)
                 to_translate.append((idx, txt, detected_lang))
 
-        # [Nhiem vu 6 - Duong Anh Tai] Dich gop lo da luong toc do cao
+        # [Nhiem vu 6 - Duong Anh Tai] Luon su dung dich gop lo da luong + bo nho dem LRU de tang toc toi da
         if to_translate:
-            if translate_batch_fast is not None and req.fast_mode:
+            if translate_batch_fast is not None:
+                workers = 6 if req.fast_mode else 4
+                batch_sz = 12 if req.fast_mode else 8
                 translated_map = translate_batch_fast(
                     to_translate,
                     lambda t, lang: translate_to_vietnamese(t, lang, translator),
+                    batch_size=batch_sz,
+                    max_workers=workers,
                 )
                 for idx, trans_txt in translated_map.items():
                     final_texts[idx] = trans_txt
@@ -424,12 +588,21 @@ def generate_subtitle(req: VideoRequest):
                     final_texts[idx] = translate_to_vietnamese(txt, lang, translator)
 
         srt_path = video_path.with_suffix(".srt")
+        db_cues: list[dict[str, Any]] = []
         with srt_path.open("w", encoding="utf-8") as srt_file:
             for index, (cue, text) in enumerate(zip(cues, final_texts), start=1):
-                srt_file.write(
-                    f"{index}\n"
-                    f"{format_time(cue.start)} --> {format_time(cue.end)}\n"
-                    f"{text}\n\n"
+                st_str = format_time(cue.start)
+                en_str = format_time(cue.end)
+                srt_file.write(f"{index}\n{st_str} --> {en_str}\n{text}\n\n")
+                db_cues.append(
+                    {
+                        "cue_index": index,
+                        "start_time": st_str,
+                        "end_time": en_str,
+                        "source_lang": detected_lang,
+                        "event_type": subtitle_db.classify_cue_event_type(text) if subtitle_db else "speech",
+                        "content_vi": text,
+                    }
                 )
     except Exception as error:
         return {
@@ -442,6 +615,20 @@ def generate_subtitle(req: VideoRequest):
 
     elapsed_sec = round(time.monotonic() - started_at, 2)
     langs_summary = ",".join(sorted(detected_langs_set)) if detected_langs_set else detected_lang
+    if subtitle_db is not None:
+        try:
+            subtitle_db.save_generated_project(
+                video_code=video_path.stem,
+                original_filename=video_path.name,
+                file_ext=video_path.suffix.lstrip(".") or "mp4",
+                file_size_bytes=int(video_path.stat().st_size) if video_path.is_file() else 0,
+                detected_languages=langs_summary,
+                processing_time_sec=elapsed_sec,
+                cues_data=db_cues,
+                srt_path=str(srt_path),
+            )
+        except Exception as db_err:
+            print(f"[db] Khong the luu lich su video {video_path.stem}: {db_err}")
     return {
         "status": "success",
         "language": detected_lang,

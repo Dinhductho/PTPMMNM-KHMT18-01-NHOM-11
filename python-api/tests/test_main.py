@@ -331,6 +331,111 @@ class SubtitleApiTddTests(unittest.TestCase):
         finally:
             expected_file.unlink(missing_ok=True)
 
+    def test_sqlite_auth_users_and_vnd_billing_orders_persistence(self):
+        """[database] Lưu tài khoản hạng Free, đơn hàng Plus/Pro VNĐ và khôi phục cold-start trong SQLite 3."""
+        import db as subtitle_db
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            test_db = Path(tmp_dir) / "test_auth.db"
+            created = subtitle_db.db_register_user(
+                user_id="usr_db_test_1",
+                name="Đinh Đức Thọ",
+                email="DbTester@Example.com",
+                password_hash="hashed_pw_demo",
+                db_path=test_db,
+            )
+            self.assertEqual(created["tier"], "free")
+            self.assertEqual(created["email"], "dbtester@example.com")
+
+            with self.assertRaises(ValueError):
+                subtitle_db.db_register_user(
+                    user_id="usr_db_test_2",
+                    name="Trùng Email",
+                    email="dbtester@example.com",
+                    password_hash="other_hash",
+                    db_path=test_db,
+                )
+
+            fetched = subtitle_db.db_get_user_by_email(
+                "dbtester@example.com", include_hash=True, db_path=test_db
+            )
+            self.assertIsNotNone(fetched)
+            assert fetched is not None
+            self.assertEqual(fetched["password_hash"], "hashed_pw_demo")
+
+            upgraded = subtitle_db.db_purchase_plan(
+                user_id="usr_db_test_1",
+                order_id="ORD-DB001",
+                tier="plus",
+                cycle="yearly",
+                amount_vnd=790000,
+                payment_method="vietqr",
+                created_at="2026-12-18T15:00:00+00:00",
+                expires_at="2027-12-18T15:00:00+00:00",
+                db_path=test_db,
+            )
+            self.assertIsNotNone(upgraded)
+            assert upgraded is not None
+            self.assertEqual(upgraded["tier"], "plus")
+            self.assertEqual(upgraded["orders"][0]["amount_vnd"], 790000)
+
+            used = subtitle_db.db_increment_usage("usr_db_test_1", db_path=test_db)
+            self.assertIsNotNone(used)
+            assert used is not None
+            self.assertEqual(used["monthly_usage"]["videos_processed"], 1)
+
+            # Kiểm tra upsert khôi phục từ signed cookie sau khi DB trống (cold start)
+            cold_db = Path(tmp_dir) / "cold_start.db"
+            restored = subtitle_db.db_upsert_user(
+                user_id="usr_db_test_1",
+                name="Đinh Đức Thọ",
+                email="dbtester@example.com",
+                tier="pro",
+                billing_cycle="monthly",
+                plan_expires_at="2027-01-18T15:00:00+00:00",
+                videos_processed=2,
+                db_path=cold_db,
+            )
+            self.assertEqual(restored["tier"], "pro")
+            self.assertEqual(restored["monthly_usage"]["videos_processed"], 2)
+
+    @patch("main.GoogleTranslator")
+    @patch("main.get_model")
+    def test_fast_mode_uses_greedy_single_pass_decoding(
+        self, mock_get_model, mock_translator_cls
+    ):
+        """[speed] fast_mode dùng beam_size=1, best_of=1, temperature=0.0 để tăng tốc gấp nhiều lần."""
+        fake_segments = [
+            SimpleNamespace(start=0.0, end=2.0, text="Hello fast mode", words=None, no_speech_prob=0.1),
+        ]
+        mock_model = MagicMock()
+        mock_model.transcribe.return_value = (fake_segments, SimpleNamespace(language="en"))
+        mock_get_model.return_value = mock_model
+
+        mock_translator = MagicMock()
+        mock_translator.translate.return_value = "Xin chào chế độ nhanh"
+        mock_translator_cls.return_value = mock_translator
+
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        test_video = uploads_dir / "vid_tdd_fast_mode.mp4"
+        test_video.write_bytes(b"fake-mp4")
+        test_srt = test_video.with_suffix(".srt")
+
+        try:
+            res = main.generate_subtitle(
+                main.VideoRequest(video_path=str(test_video), denoise=False, detect_events=False, fast_mode=True)
+            )
+            self.assertEqual(res["status"], "success")
+            _, kwargs = mock_model.transcribe.call_args
+            self.assertEqual(kwargs.get("beam_size"), 1)
+            self.assertEqual(kwargs.get("best_of"), 1)
+            self.assertEqual(kwargs.get("temperature"), 0.0)
+            self.assertEqual(kwargs.get("condition_on_previous_text"), False)
+        finally:
+            test_video.unlink(missing_ok=True)
+            test_srt.unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()

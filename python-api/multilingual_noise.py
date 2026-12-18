@@ -38,8 +38,8 @@ def find_ffmpeg_exe() -> str | None:
     return None
 
 
-def denoise_mixed_audio(video_path: Path) -> Path | None:
-    """Loc tap am nen (tieng on, tieng re) bang bo loc tan so thoai + FFT denoise cua FFmpeg."""
+def extract_fast_audio_wav(video_path: Path, denoise: bool = False, fast_mode: bool = True) -> Path | None:
+    """Trich xuat am thanh 16kHz mono PCM (.wav) sieu nhanh bang FFmpeg da luong de giam tai cho Whisper."""
     ffmpeg_bin = find_ffmpeg_exe()
     if not ffmpeg_bin or not video_path.is_file():
         return None
@@ -48,17 +48,20 @@ def denoise_mixed_audio(video_path: Path) -> Path | None:
     cmd = [
         ffmpeg_bin,
         "-y",
+        "-threads",
+        "0",
         "-i",
         str(video_path),
         "-vn",
-        "-af",
-        "highpass=f=85,lowpass=f=7800,afftdn=nf=-20,dynaudnorm=p=0.9",
-        "-ac",
-        "1",
-        "-ar",
-        "16000",
-        str(tmp_wav),
     ]
+    if denoise:
+        filter_chain = (
+            "highpass=f=85,lowpass=f=7800"
+            if fast_mode
+            else "highpass=f=85,lowpass=f=7800,afftdn=nf=-20,dynaudnorm=p=0.9"
+        )
+        cmd.extend(["-af", filter_chain])
+    cmd.extend(["-ac", "1", "-ar", "16000", str(tmp_wav)])
     try:
         completed = subprocess.run(
             cmd, capture_output=True, timeout=120, check=False
@@ -69,6 +72,11 @@ def denoise_mixed_audio(video_path: Path) -> Path | None:
         pass
     tmp_wav.unlink(missing_ok=True)
     return None
+
+
+def denoise_mixed_audio(video_path: Path, fast_mode: bool = False) -> Path | None:
+    """Loc tap am nen (tieng on, tieng re) bang bo loc tan so thoai + FFT denoise cua FFmpeg."""
+    return extract_fast_audio_wav(video_path, denoise=True, fast_mode=fast_mode)
 
 
 def detect_segment_language(text: str, default_lang: str = "auto") -> str:
