@@ -12,14 +12,49 @@ VIETNAMESE_DIACRITIC_RE = re.compile(
     r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]",
     re.IGNORECASE,
 )
+VIETNAMESE_UNIQUE_RE = re.compile(
+    r"[ăâđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]",
+    re.IGNORECASE,
+)
 VIETNAMESE_COMMON_WORDS = {
     "xin", "chào", "của", "và", "các", "bạn", "nhóm", "chúng", "tôi", "trong",
     "video", "này", "phụ", "đề", "tiếng", "việt", "không", "được", "với", "một",
+    "những", "người", "cho", "khi", "nếu", "thì", "mà", "đã", "đang", "sẽ",
 }
 FRENCH_MARKERS_RE = re.compile(
-    r"\b(bonjour|merci|bienvenue|dans|notre|projet|avec|pour|très| français|tous|salut|voici|c'est|les|des|est)\b|[çœæëïü]",
+    r"\b(bonjour|merci|bienvenue|dans|notre|projet|avec|pour|très|français|tous|salut|voici|c'est|les|des|est|vous|nous|suis|elle|mais)\b|[çœæëï]",
     re.IGNORECASE,
 )
+GERMAN_MARKERS_RE = re.compile(
+    r"\b(hallo|guten|morgen|danke|bitte|ich|und|der|die|das|ist|nicht|ein|eine|wie|wir|mit|für|sie)\b|[ßäö]",
+    re.IGNORECASE,
+)
+SPANISH_MARKERS_RE = re.compile(
+    r"\b(hola|gracias|buenos|días|como|está|estas|por|para|qué|con|una|los|las|muy|bien|pero|todo|quiero)\b|[¿¡ñ]",
+    re.IGNORECASE,
+)
+PORTUGUESE_MARKERS_RE = re.compile(
+    r"\b(olá|obrigado|obrigada|não|sim|você|muito|tudo|bem|com|para|uma)\b|[ãõ]",
+    re.IGNORECASE,
+)
+ITALIAN_MARKERS_RE = re.compile(
+    r"\b(ciao|grazie|buongiorno|buonasera|sono|come|che|per|molto|bene|questo|questa)\b",
+    re.IGNORECASE,
+)
+INDONESIAN_MARKERS_RE = re.compile(
+    r"\b(selamat|terima|kasih|apa|kabar|saya|kamu|tidak|bisa|yang|dan|ini|itu|untuk|dengan)\b",
+    re.IGNORECASE,
+)
+
+# Nhận diện trực tiếp Unicode Script phi Latin để không bao giờ bỏ sót Tiếng Nhật, Hàn, Trung, Thái, Nga, Ả Rập, Hindi...
+JA_KANA_RE = re.compile(r"[\u3040-\u309f\u30a0-\u30ff\uff65-\uff9f]")
+KO_HANGUL_RE = re.compile(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]")
+CJK_HAN_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+THAI_RE = re.compile(r"[\u0e00-\u0e7f]")
+CYRILLIC_RE = re.compile(r"[\u0400-\u04ff]")
+ARABIC_RE = re.compile(r"[\u0600-\u06ff]")
+DEVANAGARI_RE = re.compile(r"[\u0900-\u097f]")
+GREEK_RE = re.compile(r"[\u0370-\u03ff]")
 
 
 def find_ffmpeg_exe() -> str | None:
@@ -121,32 +156,69 @@ def extract_vocal_segment_wav(
 
 
 def detect_segment_language(text: str, default_lang: str = "auto") -> str:
-    """Nhan dien ngon ngu tren tung cau phu de khi video pha tron Anh - Viet - Phap."""
+    """Nhận diện chính xác ngôn ngữ từng câu trên 16+ ngôn ngữ Á-Âu để không bỏ sót bất kỳ chữ nào."""
     cleaned = text.strip()
     if not cleaned:
         return default_lang
 
-    # Kiem tra dau tieng Viet hoac tu vung tieng Viet dac trung
-    if VIETNAMESE_DIACRITIC_RE.search(cleaned):
-        words = set(re.findall(r"\w+", cleaned.lower()))
-        # Tranh nham voi dau tieng Phap (é, è, ê, à, ù, ô)
-        if FRENCH_MARKERS_RE.search(cleaned) and not (words & VIETNAMESE_COMMON_WORDS):
-            if not re.search(r"[ăâđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", cleaned, re.IGNORECASE):
-                return "fr"
-        return "vi"
+    # 1. Script đặc trưng Á-Âu (ưu tiên cao nhất, bất kể default_lang là vi hay auto)
+    if JA_KANA_RE.search(cleaned):
+        return "ja"
+    if KO_HANGUL_RE.search(cleaned):
+        return "ko"
+    if CJK_HAN_RE.search(cleaned):
+        return "zh-CN"
+    if THAI_RE.search(cleaned):
+        return "th"
+    if CYRILLIC_RE.search(cleaned):
+        return "ru"
+    if ARABIC_RE.search(cleaned):
+        return "ar"
+    if DEVANAGARI_RE.search(cleaned):
+        return "hi"
+    if GREEK_RE.search(cleaned):
+        return "el"
 
     words_lower = set(re.findall(r"\w+", cleaned.lower()))
-    if len(words_lower & VIETNAMESE_COMMON_WORDS) >= 2:
+    vi_word_hits = len(words_lower & VIETNAMESE_COMMON_WORDS)
+
+    # 2. Tiếng Việt có dấu riêng biệt (ă, â, đ, ơ, ư, thanh điệu nặng/hỏi/ngã/sắc/huyền)
+    if VIETNAMESE_UNIQUE_RE.search(cleaned):
         return "vi"
 
+    if VIETNAMESE_DIACRITIC_RE.search(cleaned):
+        if FRENCH_MARKERS_RE.search(cleaned) and vi_word_hits == 0:
+            return "fr"
+        if SPANISH_MARKERS_RE.search(cleaned) and vi_word_hits == 0:
+            return "es"
+        if GERMAN_MARKERS_RE.search(cleaned) and vi_word_hits == 0:
+            return "de"
+        if PORTUGUESE_MARKERS_RE.search(cleaned) and vi_word_hits == 0:
+            return "pt"
+        return "vi"
+
+    if vi_word_hits >= 2:
+        return "vi"
+
+    # 3. Các ngôn ngữ Latin phổ biến khác
+    if PORTUGUESE_MARKERS_RE.search(cleaned) and not FRENCH_MARKERS_RE.search(cleaned):
+        return "pt"
     if FRENCH_MARKERS_RE.search(cleaned):
         return "fr"
+    if GERMAN_MARKERS_RE.search(cleaned):
+        return "de"
+    if SPANISH_MARKERS_RE.search(cleaned):
+        return "es"
+    if ITALIAN_MARKERS_RE.search(cleaned):
+        return "it"
+    if INDONESIAN_MARKERS_RE.search(cleaned):
+        return "id"
 
-    # Mac dinh neu cau toan ky tu ASCII Latin khong dau -> tieng Anh (hoac ngon ngu phat hien chung)
+    # 4. Câu có ký tự Latin ASCII -> tuyệt đối không trả về 'vi' khi đã loại trừ dấu & từ vựng Việt
     if re.search(r"[a-zA-Z]", cleaned):
         return "en" if default_lang in ("vi", "auto", "") else default_lang
 
-    return default_lang
+    return "auto" if default_lang == "vi" else (default_lang or "auto")
 
 
 def needs_vietnamese_translation(text: str, seg_lang: str) -> bool:

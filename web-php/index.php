@@ -3125,10 +3125,21 @@ $csrfToken = auth_csrf_token();
                                 <div class="en-vi-field">
                                     <label for="sourceLangSelect">Ngôn ngữ giọng nói (Nguồn)</label>
                                     <select id="sourceLangSelect" name="source_lang" class="en-vi-select">
-                                        <option value="auto" selected>Tự động phát hiện (Đa ngôn ngữ)</option>
-                                        <option value="en">Chuyên Tiếng Anh (en-US / Lời nhạc)</option>
-                                        <option value="vi">Chuyên Tiếng Việt (vi-VN / Chuẩn dấu)</option>
-                                        <option value="mixed">Song ngữ Anh – Việt pha trộn</option>
+                                        <option value="auto" selected>Tự động đa ngôn ngữ (Không sót chữ)</option>
+                                        <option value="mixed">Pha trộn nhiều thứ tiếng (Code-Switching)</option>
+                                        <option value="en">Tiếng Anh (en-US / Lời nhạc)</option>
+                                        <option value="vi">Tiếng Việt (vi-VN / Chuẩn dấu)</option>
+                                        <option value="zh-cn">Tiếng Trung (zh-CN)</option>
+                                        <option value="ja">Tiếng Nhật (ja-JP)</option>
+                                        <option value="ko">Tiếng Hàn (ko-KR)</option>
+                                        <option value="fr">Tiếng Pháp (fr-FR)</option>
+                                        <option value="de">Tiếng Đức (de-DE)</option>
+                                        <option value="es">Tiếng Tây Ban Nha (es-ES)</option>
+                                        <option value="ru">Tiếng Nga (ru-RU)</option>
+                                        <option value="th">Tiếng Thái (th-TH)</option>
+                                        <option value="pt">Tiếng Bồ Đào Nha (pt-PT)</option>
+                                        <option value="it">Tiếng Ý (it-IT)</option>
+                                        <option value="id">Tiếng Indonesia (id-ID)</option>
                                     </select>
                                 </div>
                                 <div class="en-vi-field">
@@ -3185,12 +3196,17 @@ $csrfToken = auth_csrf_token();
                                     <div class="lang-popover-list">
                                         <span class="lang-chip-mini">Tiếng Anh</span>
                                         <span class="lang-chip-mini">Tiếng Việt</span>
-                                        <span class="lang-chip-mini">Tiếng Pháp</span>
-                                        <span class="lang-chip-mini">Tiếng Đức</span>
+                                        <span class="lang-chip-mini">Tiếng Trung</span>
                                         <span class="lang-chip-mini">Tiếng Nhật</span>
                                         <span class="lang-chip-mini">Tiếng Hàn</span>
-                                        <span class="lang-chip-mini">Tiếng Trung</span>
+                                        <span class="lang-chip-mini">Tiếng Pháp</span>
+                                        <span class="lang-chip-mini">Tiếng Đức</span>
                                         <span class="lang-chip-mini">Tiếng Tây Ban Nha</span>
+                                        <span class="lang-chip-mini">Tiếng Nga</span>
+                                        <span class="lang-chip-mini">Tiếng Thái</span>
+                                        <span class="lang-chip-mini">Tiếng Bồ Đào Nha</span>
+                                        <span class="lang-chip-mini">Tiếng Ý</span>
+                                        <span class="lang-chip-mini">Tiếng Indonesia</span>
                                     </div>
                                 </div>
                             </div>

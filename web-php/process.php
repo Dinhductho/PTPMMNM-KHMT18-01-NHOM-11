@@ -117,7 +117,8 @@ if ($hasUploadedFile) {
 // Hạng Free chỉ sử dụng nhận diện & dịch cơ bản; chỉ Plus & Pro mới được bật bộ tăng tốc & AI nâng cao.
 $allowAdvancedAi = (bool) ($perms['allow_advanced_ai'] ?? false);
 $rawSourceLang = strtolower(trim((string) ($_POST['source_lang'] ?? 'auto')));
-$sourceLang = in_array($rawSourceLang, ['auto', 'en', 'vi', 'mixed'], true) ? $rawSourceLang : 'auto';
+$allowedSourceLangs = ['auto', 'mixed', 'en', 'vi', 'ja', 'ko', 'zh-cn', 'fr', 'de', 'es', 'ru', 'th', 'pt', 'it', 'id', 'ar', 'hi'];
+$sourceLang = in_array($rawSourceLang, $allowedSourceLangs, true) ? $rawSourceLang : 'auto';
 $rawSplitMode = strtolower(trim((string) ($_POST['split_mode'] ?? 'auto')));
 $splitMode = in_array($rawSplitMode, ['auto', 'silence', 'fixed'], true) ? $rawSplitMode : 'auto';
 

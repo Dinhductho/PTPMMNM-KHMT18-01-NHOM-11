@@ -629,6 +629,72 @@ class SubtitleApiTddTests(unittest.TestCase):
             audio_srt.unlink(missing_ok=True)
             audio_txt.unlink(missing_ok=True)
 
+    @patch("main.MyMemoryTranslator")
+    @patch("main.GoogleTranslator")
+    @patch("main.get_model")
+    def test_zero_drop_multilingual_detection_and_clause_retry(
+        self, mock_get_model, mock_google_cls, mock_mymemory_cls
+    ):
+        """[multilingual zero-drop] Tự động nhận diện & dịch trọn 100% chữ trên Nhật/Hàn/Trung/Thái/Nga/Đức/TBN/Pháp/Anh, không sót chữ."""
+        from en_vi_enhancer import needs_retry_translation, split_sentence_clauses
+
+        # 1. Script detection không bao giờ trả nhầm 'vi' kể cả khi default_lang='vi'
+        samples = [
+            ("こんにちは、元気ですか", "ja"),
+            ("안녕하세요 여러분", "ko"),
+            ("你好，欢迎来到我的频道", "zh-CN"),
+            ("สวัสดีครับทุกคน", "th"),
+            ("Привет, как дела", "ru"),
+            ("Hola, gracias por ver", "es"),
+            ("Guten Morgen zusammen", "de"),
+            ("Ciao a tutti ragazzi", "it"),
+            ("Obrigado pela ajuda", "pt"),
+            ("Terima kasih banyak", "id"),
+            ("Bonjour merci beaucoup", "fr"),
+            ("Xin chào nhóm 11", "vi"),
+        ]
+        for text_sample, expected_lang in samples:
+            detected = detect_segment_language(text_sample, default_lang="vi")
+            self.assertEqual(detected, expected_lang, f"Sai nhận diện câu: {text_sample}")
+            self.assertEqual(
+                needs_vietnamese_translation(text_sample, detected),
+                expected_lang != "vi",
+            )
+
+        # 2. Phát hiện sót chữ phi Latin hoặc sót câu nguyên gốc và tách mệnh đề dịch lại đầy đủ
+        self.assertTrue(needs_retry_translation("こんにちは、今日はいい天気ですね。", "こんにちは", "ja"))
+        self.assertTrue(needs_retry_translation("Gracias por ver este video.", "Gracias por ver este video.", "es"))
+        self.assertEqual(
+            split_sentence_clauses("Hello everyone, welcome back; let us start!"),
+            ["Hello everyone,", "welcome back;", "let us start!"],
+        )
+
+        # 3. Nếu lần 1 GoogleTranslator trả về chuỗi còn sót tiếng Nhật -> tự động tách mệnh đề dịch sạch không sót chữ!
+        mock_g_inst = MagicMock()
+        mock_mymemory_cls.return_value.translate.return_value = ""
+
+        def selective_google(txt):
+            if "こんにちは" in txt and "今日" in txt:
+                return "Xin chào, 今日はいい天気ですね"
+            if "こんにちは" in txt:
+                return "Xin chào,"
+            if "今日はいい天気ですね" in txt:
+                return "hôm nay thời tiết thật đẹp"
+            return f"VI:{txt}"
+
+        mock_g_inst.translate.side_effect = selective_google
+        mock_google_cls.return_value = mock_g_inst
+
+        repaired = main.translate_to_vietnamese("こんにちは、今日はいい天気ですね", "ja", mock_g_inst)
+        self.assertNotIn("今日", repaired)
+        self.assertIn("Xin chào", repaired)
+        self.assertIn("thời tiết thật đẹp", repaired)
+
+        # 4. _HALLUCINATION_RE mới KHÔNG xóa lời thoại thật ("Thank you", "Bye")
+        self.assertIsNone(main._HALLUCINATION_RE.fullmatch("Thank you very much"))
+        self.assertIsNone(main._HALLUCINATION_RE.fullmatch("Bye"))
+        self.assertIsNotNone(main._HALLUCINATION_RE.fullmatch("Subtitles by Amara.org"))
+
 
 if __name__ == "__main__":
     unittest.main()

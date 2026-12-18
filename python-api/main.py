@@ -223,20 +223,26 @@ try:
         build_bilingual_whisper_options,
         build_plain_txt_transcript,
         is_clean_vietnamese_sentence,
+        needs_retry_translation,
         normalize_source_lang,
         normalize_split_mode,
         polish_vietnamese_subtitle,
         prepare_text_for_en_vi_translation,
+        split_sentence_clauses,
+        to_google_source_code,
         transcribe_with_split_windows,
     )
 except ImportError:
     build_bilingual_whisper_options = None  # type: ignore[assignment]
     build_plain_txt_transcript = None  # type: ignore[assignment]
     is_clean_vietnamese_sentence = None  # type: ignore[assignment]
+    needs_retry_translation = None  # type: ignore[assignment]
     normalize_source_lang = None  # type: ignore[assignment]
     normalize_split_mode = None  # type: ignore[assignment]
     polish_vietnamese_subtitle = None  # type: ignore[assignment]
     prepare_text_for_en_vi_translation = None  # type: ignore[assignment]
+    split_sentence_clauses = None  # type: ignore[assignment]
+    to_google_source_code = None  # type: ignore[assignment]
     transcribe_with_split_windows = None  # type: ignore[assignment]
 
 
@@ -496,9 +502,34 @@ MYMEMORY_LOCALE_MAP = {
     "ja": "ja-JP",
     "ko": "ko-KR",
     "zh": "zh-CN",
+    "zh-cn": "zh-CN",
     "es": "es-ES",
     "ru": "ru-RU",
+    "th": "th-TH",
+    "pt": "pt-PT",
+    "it": "it-IT",
+    "id": "id-ID",
+    "ar": "ar-SA",
+    "hi": "hi-IN",
+    "el": "el-GR",
+    "nl": "nl-NL",
+    "pl": "pl-PL",
+    "tr": "tr-TR",
 }
+
+
+def _polish_out(text: str) -> str:
+    return polish_vietnamese_subtitle(text) if polish_vietnamese_subtitle is not None else text
+
+
+def _google_translate_once(payload: str, src_code: str, default_translator: Any) -> str | None:
+    if src_code not in ("auto", "mixed", "") and GoogleTranslator is not None:
+        return GoogleTranslator(source=src_code, target="vi").translate(payload)
+    if default_translator is not None:
+        return default_translator.translate(payload)
+    if GoogleTranslator is not None:
+        return GoogleTranslator(source="auto", target="vi").translate(payload)
+    return None
 
 
 def translate_to_vietnamese(
@@ -509,44 +540,88 @@ def translate_to_vietnamese(
         if prepare_text_for_en_vi_translation is not None
         else text
     )
+    src_code = (
+        to_google_source_code(source_lang)
+        if to_google_source_code is not None
+        else (source_lang or "auto")
+    )
+    is_batched = "|||" in clean_input
+    best_candidate: str | None = None
+
     try:
-        if google_translator is not None:
-            translated = google_translator.translate(clean_input)
-            if translated:
-                return (
-                    polish_vietnamese_subtitle(translated)
-                    if polish_vietnamese_subtitle is not None
-                    else translated
-                )
+        translated = _google_translate_once(clean_input, src_code, google_translator)
+        if translated:
+            best_candidate = _polish_out(translated)
+
+        # Với câu đơn: nếu vẫn còn script ngoại ngữ / chưa dịch / nghi rớt vế -> thử auto + dịch từng vế
+        if not is_batched and needs_retry_translation is not None and needs_retry_translation(
+            clean_input, best_candidate, src_code
+        ):
+            if src_code != "auto" and google_translator is not None:
+                auto_try = google_translator.translate(clean_input)
+                if auto_try and not needs_retry_translation(clean_input, auto_try, "auto"):
+                    return _polish_out(auto_try)
+                if auto_try and (not best_candidate or best_candidate.strip().lower() == clean_input.strip().lower()):
+                    best_candidate = _polish_out(auto_try)
+
+            if split_sentence_clauses is not None:
+                clauses = split_sentence_clauses(clean_input)
+                if clauses:
+                    clause_outs: list[str] = []
+                    for clause in clauses:
+                        c_trans = _google_translate_once(clause, src_code, google_translator)
+                        if (
+                            (not c_trans or needs_retry_translation(clause, c_trans, src_code))
+                            and src_code != "auto"
+                            and google_translator is not None
+                        ):
+                            c_trans = google_translator.translate(clause) or c_trans
+                        clause_outs.append(_polish_out(c_trans) if c_trans else clause)
+                    rejoined = " ".join(clause_outs).strip()
+                    if rejoined and not needs_retry_translation(clean_input, rejoined, src_code):
+                        return rejoined
+                    if rejoined and not best_candidate:
+                        best_candidate = rejoined
     except Exception as google_error:
         print(f"GoogleTranslator failed ({google_error}), trying MyMemoryTranslator...")
-        source_locale = MYMEMORY_LOCALE_MAP.get(source_lang, source_lang or "en-US")
+
+    # Nếu Google vẫn chưa dịch được hoặc lỗi -> fallback MyMemoryTranslator đúng locale ngôn ngữ nguồn
+    if not is_batched and (
+        best_candidate is None
+        or (
+            needs_retry_translation is not None
+            and needs_retry_translation(clean_input, best_candidate, src_code)
+        )
+    ):
+        source_locale = MYMEMORY_LOCALE_MAP.get(
+            (source_lang or "").strip().lower(),
+            MYMEMORY_LOCALE_MAP.get(src_code.lower(), "en-US"),
+        )
         try:
             if MyMemoryTranslator is not None:
                 fallback = MyMemoryTranslator(
                     source=source_locale, target="vi-VN"
                 ).translate(clean_input)
                 if fallback:
-                    return (
-                        polish_vietnamese_subtitle(fallback)
-                        if polish_vietnamese_subtitle is not None
-                        else fallback
-                    )
+                    return _polish_out(fallback)
         except Exception as fallback_error:
             print(f"MyMemoryTranslator fallback failed: {fallback_error}")
+
+    if best_candidate:
+        return best_candidate
     return text
 
 
 _HALLUCINATION_RE = __import__("re").compile(
-    r"^(thank you( very much)?( for watching)?|thanks for watching|please subscribe|subtitles by .*|amara\.org|you|bye[.!]?)$",
+    r"^(subtitles by .*|amara\.org.*|captioning by .*|transcribed by .*)$",
     __import__("re").IGNORECASE,
 )
 
 
 def _recover_song_lyrics(
-    audio_input: str, existing_cues: list[Any], fast_mode: bool = True
+    audio_input: str, existing_cues: list[Any], fast_mode: bool = True, source_lang: str = "auto"
 ) -> list[Any]:
-    """Khôi phục lời bài hát bị Whisper VAD cắt nhầm bằng bộ lọc tăng cường dải giọng hát + vad_filter=False."""
+    """Khôi phục mọi đoạn lời thoại hoặc lời hát bị Whisper VAD cắt sót (từ 0.9s trở lên)."""
     if (
         find_vocal_music_gaps is None
         or extract_vocal_segment_wav is None
@@ -554,7 +629,7 @@ def _recover_song_lyrics(
     ):
         return existing_cues
 
-    gaps = find_vocal_music_gaps(audio_input, existing_cues, min_gap_sec=2.2)
+    gaps = find_vocal_music_gaps(audio_input, existing_cues, min_gap_sec=0.9)
     if not gaps:
         return existing_cues
 
@@ -562,23 +637,25 @@ def _recover_song_lyrics(
     source_path = Path(audio_input)
     whisper_model = get_model()
 
-    for idx, (g_start, g_end) in enumerate(gaps[:8]):
+    for idx, (g_start, g_end) in enumerate(gaps[:18]):
         seg_wav = extract_vocal_segment_wav(source_path, g_start, g_end, seg_index=idx)
         if seg_wav is None:
             continue
         try:
             lyric_kwargs: dict[str, Any] = {
-                "beam_size": 1 if fast_mode else 2,
-                "best_of": 1 if fast_mode else 2,
-                "temperature": 0.0 if fast_mode else (0.0, 0.2),
+                "beam_size": 2 if fast_mode else 3,
+                "best_of": 2 if fast_mode else 3,
+                "temperature": (0.0, 0.2) if fast_mode else (0.0, 0.2, 0.4),
                 "vad_filter": False,
                 "word_timestamps": True,
                 "condition_on_previous_text": False,
-                "no_speech_threshold": 0.92,
+                "no_speech_threshold": 0.95,
                 "log_prob_threshold": -1.8,
                 "compression_ratio_threshold": 2.6,
-                "initial_prompt": "Transcribe exact song lyrics, singing vocals clearly.",
+                "initial_prompt": "Transcribe every spoken word and lyric completely without skipping.",
             }
+            if build_bilingual_whisper_options is not None and source_lang not in ("auto", "mixed", ""):
+                lyric_kwargs = build_bilingual_whisper_options(lyric_kwargs, source_lang=source_lang)
             seg_iter, _ = whisper_model.transcribe(str(seg_wav), **lyric_kwargs)
             raw_lyric_segs = list(seg_iter)
             parsed = refine_and_split_segments(raw_lyric_segs)
@@ -682,10 +759,12 @@ def generate_subtitle(req: VideoRequest):
                 req_source_lang if req_source_lang in {"vi", "en"} else "auto"
             )
 
-        # [Nhiem vu 1 & 2 - Van Dinh Ninh] Tach cau doc nhanh/niu tu & khoi phuc loi bai hat bi VAD bo sot
+        # [Nhiem vu 1 & 2 - Van Dinh Ninh] Tach cau doc nhanh/niu tu & khoi phuc loi thoai/bai hat bi VAD bo sot
         if refine_and_split_segments is not None:
             cues = refine_and_split_segments(raw_segments)
-            cues = _recover_song_lyrics(audio_input, cues, fast_mode=req.fast_mode)
+            cues = _recover_song_lyrics(
+                audio_input, cues, fast_mode=req.fast_mode, source_lang=req_source_lang
+            )
             if req.detect_events and detect_acoustic_events_in_gaps is not None:
                 cues = detect_acoustic_events_in_gaps(audio_input, cues)
         else:
@@ -695,7 +774,7 @@ def generate_subtitle(req: VideoRequest):
                 if s.text.strip()
             ]
 
-        # [Nhiem vu 5 - Dinh Duc Tho] Nhan dien ngon ngu tung cau (Anh - Viet - Phap...)
+        # [Nhiem vu 5 - Dinh Duc Tho] Nhan dien ngon ngu tung cau (Anh - Viet - Phap - Nhat - Han - Trung...)
         translator = (
             GoogleTranslator(source="auto", target="vi")
             if GoogleTranslator is not None
@@ -722,13 +801,17 @@ def generate_subtitle(req: VideoRequest):
             if detect_segment_language is not None and needs_vietnamese_translation is not None:
                 seg_lang = detect_segment_language(txt, default_lang=detected_lang)
                 if (
-                    req_source_lang == "en"
+                    req_source_lang not in ("auto", "mixed", "vi", "")
                     and (
                         is_clean_vietnamese_sentence is None
                         or not is_clean_vietnamese_sentence(txt)
                     )
                 ):
-                    seg_lang = "en"
+                    seg_lang = (
+                        to_google_source_code(req_source_lang)
+                        if to_google_source_code is not None
+                        else req_source_lang
+                    )
                 detected_langs_set.add(seg_lang)
                 if needs_vietnamese_translation(txt, seg_lang):
                     to_translate.append((idx, txt, seg_lang))

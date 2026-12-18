@@ -28,8 +28,86 @@ AUDIO_ONLY_EXTENSIONS: frozenset[str] = frozenset(
 SUPPORTED_MEDIA_EXTENSIONS: frozenset[str] = frozenset(
     {"mp4", "mkv", "avi", "mov", "webm", *AUDIO_ONLY_EXTENSIONS}
 )
-VALID_SOURCE_LANGS: frozenset[str] = frozenset({"auto", "en", "vi", "mixed"})
+VALID_SOURCE_LANGS: frozenset[str] = frozenset(
+    {
+        "auto", "en", "vi", "mixed",
+        "ja", "ko", "zh-cn", "zh", "fr", "de", "es", "ru", "th", "pt", "it", "id", "ar", "hi",
+    }
+)
 VALID_SPLIT_MODES: frozenset[str] = frozenset({"auto", "silence", "fixed"})
+
+_NON_LATIN_SCRIPT_RE = re.compile(
+    r"[\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af\u4e00-\u9fff\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u097f]"
+)
+
+_GOOGLE_SOURCE_CODE_MAP: dict[str, str] = {
+    "auto": "auto",
+    "mixed": "auto",
+    "zh": "zh-CN",
+    "zh-cn": "zh-CN",
+    "zh-tw": "zh-TW",
+    "jp": "ja",
+    "kr": "ko",
+}
+
+_LANGUAGE_WHISPER_PROMPTS: dict[str, tuple[str | None, str]] = {
+    "vi": (
+        "vi",
+        "Xin chào, đây là bản ghi âm và hội thoại tiếng Việt chuẩn chính tả, đầy đủ dấu thanh và dấu câu tự nhiên.",
+    ),
+    "en": (
+        "en",
+        "Hello everyone, this is clear spoken English dialogue or song lyrics with complete words and accurate punctuation.",
+    ),
+    "mixed": (
+        None,
+        "Xin chào các bạn, hôm nay chúng ta trao đổi song ngữ Tiếng Việt kết hợp English, 日本語, 한국어 rõ ràng, không bỏ sót từ nào.",
+    ),
+    "ja": (
+        "ja",
+        "こんにちは。日本語の会話や歌詞を、一語も落とさず正確な句読点で書き起こします。",
+    ),
+    "ko": (
+        "ko",
+        "안녕하세요. 한국어 대화와 노래 가사를 한 단어도 빠짐없이 정확한 맞춤법으로 받아씁니다.",
+    ),
+    "zh-cn": (
+        "zh",
+        "你好，这是一段清晰的中文语音，请完整准确地逐字转录每一句话，不要遗漏任何词语。",
+    ),
+    "fr": (
+        "fr",
+        "Bonjour à tous, voici une transcription complète en français avec toute la ponctuation.",
+    ),
+    "de": (
+        "de",
+        "Hallo zusammen, hier ist ein vollständiges deutsches Transkript ohne ausgelassene Wörter.",
+    ),
+    "es": (
+        "es",
+        "Hola a todos, esta es una transcripción completa en español sin omitir ninguna palabra.",
+    ),
+    "ru": (
+        "ru",
+        "Привет всем, это полная и точная расшифровка русской речи без пропусков.",
+    ),
+    "th": (
+        "th",
+        "สวัสดีครับ นี่คือการถอดเสียงภาษาไทยอย่างละเอียดครบถ้วนทุกคำ",
+    ),
+    "pt": (
+        "pt",
+        "Olá a todos, esta é uma transcrição completa em português sem omitir nenhuma palavra.",
+    ),
+    "it": (
+        "it",
+        "Ciao a tutti, questa è una trascrizione completa in italiano senza omettere alcuna parola.",
+    ),
+    "id": (
+        "id",
+        "Halo semuanya, ini adalah transkripsi bahasa Indonesia yang lengkap tanpa melewatkan satu kata pun.",
+    ),
+}
 
 # Dấu tiếng Việt đầy đủ (giúp phân biệt tiếng Việt thật với tiếng Anh/Pháp)
 VI_DIACRITIC_RE = re.compile(
@@ -68,7 +146,19 @@ class SpeechWindow:
 
 def normalize_source_lang(source_lang: str | None) -> str:
     val = (source_lang or "auto").strip().lower()
+    if val == "zh":
+        return "zh-cn"
     return val if val in VALID_SOURCE_LANGS else "auto"
+
+
+def to_google_source_code(source_lang: str | None) -> str:
+    """Chuyển mã ngôn ngữ nội bộ sang mã nguồn chuẩn cho GoogleTranslator."""
+    raw = (source_lang or "auto").strip().lower()
+    if raw in _GOOGLE_SOURCE_CODE_MAP:
+        return _GOOGLE_SOURCE_CODE_MAP[raw]
+    if raw in VALID_SOURCE_LANGS:
+        return raw
+    return "auto"
 
 
 def normalize_split_mode(split_mode: str | None) -> str:
@@ -80,34 +170,27 @@ def build_bilingual_whisper_options(
     base_kwargs: dict[str, Any],
     source_lang: str | None = "auto",
 ) -> dict[str, Any]:
-    """Bổ sung ngôn ngữ nguồn & initial_prompt giúp Whisper nhận diện chuẩn Tiếng Anh / Tiếng Việt."""
+    """Bổ sung ngôn ngữ nguồn & initial_prompt cho 16+ ngôn ngữ giúp Whisper không sót âm tiết."""
     opts = dict(base_kwargs)
     lang_mode = normalize_source_lang(source_lang)
 
-    if lang_mode == "vi":
-        opts["language"] = "vi"
-        opts["initial_prompt"] = (
-            "Xin chào, đây là bản ghi âm và hội thoại tiếng Việt chuẩn chính tả, "
-            "đầy đủ dấu thanh và dấu câu tự nhiên."
-        )
-    elif lang_mode == "en":
-        opts["language"] = "en"
-        opts["initial_prompt"] = (
-            "Hello everyone, this is clear spoken English dialogue or song lyrics "
-            "with accurate punctuation, contractions, and complete phrasing."
-        )
-    elif lang_mode == "mixed":
-        opts.pop("language", None)
-        opts["initial_prompt"] = (
-            "Xin chào các bạn, hôm nay chúng ta trao đổi song ngữ Tiếng Việt "
-            "kết hợp English terminology rõ ràng, chính xác."
-        )
+    if lang_mode in _LANGUAGE_WHISPER_PROMPTS:
+        whisper_lang, prompt = _LANGUAGE_WHISPER_PROMPTS[lang_mode]
+        if whisper_lang is not None:
+            opts["language"] = whisper_lang
+        else:
+            opts.pop("language", None)
+        opts["initial_prompt"] = prompt
+    elif lang_mode != "auto":
+        opts["language"] = lang_mode[:2]
+        opts["initial_prompt"] = "Transcribe every spoken word completely with natural punctuation."
     else:
-        # Chế độ auto: giữ nguyên language=None để Whisper tự phát hiện mỗi tệp
+        # Chế độ auto: để Whisper tự nhận diện ngôn ngữ từng đoạn và giữ chuẩn mọi thứ tiếng
         opts.pop("language", None)
         if not opts.get("initial_prompt"):
             opts["initial_prompt"] = (
-                "Xin chào. Hello. Hãy phiên âm rõ ràng từng câu bằng ngôn ngữ gốc."
+                "Xin chào. Hello. こんにちは. 안녕하세요. 你好. Bonjour. "
+                "Hãy phiên âm đầy đủ từng chữ theo đúng ngôn ngữ đang nói."
             )
 
     return opts
@@ -514,6 +597,49 @@ def polish_vietnamese_subtitle(text: str) -> str:
     for pattern, repl in _EN_VI_POST_FIXUPS:
         out = pattern.sub(repl, out)
     return out
+
+
+def needs_retry_translation(
+    original: str,
+    translated: str | None,
+    source_lang: str | None = "auto",
+) -> bool:
+    """Phát hiện bản dịch còn sót nguyên câu gốc, sót chữ phi Latin (Nhật/Hàn/Trung/Thái/Nga...) hoặc bị cắt cụt."""
+    orig = (original or "").strip()
+    trans = (translated or "").strip()
+    if not orig:
+        return False
+    if not trans:
+        return True
+
+    # Vẫn còn script phi Latin -> chắc chắn chưa dịch hết chữ
+    if _NON_LATIN_SCRIPT_RE.search(trans):
+        return True
+
+    # Nếu kết quả giống hệt câu gốc mà câu gốc chứa chữ ngoại lai / từ tiếng Anh thông dụng (chưa dịch!)
+    if trans.lower() == orig.lower():
+        if len(re.findall(r"[a-zA-ZÀ-ỹ]{2,}", orig)) >= 1 and not is_clean_vietnamese_sentence(orig):
+            lang_norm = (source_lang or "auto").strip().lower()
+            if lang_norm != "vi":
+                return True
+
+    # Kiểm tra nghi cụt vế ở câu dài (chỉ kích hoạt khi câu gốc >= 30 ký tự & >= 5 từ nhưng dịch ra quá cụt)
+    orig_words = re.findall(r"\w+", orig)
+    trans_words = re.findall(r"\w+", trans)
+    if len(orig) >= 30 and len(orig_words) >= 5 and len(trans_words) <= max(1, len(orig_words) // 4):
+        return True
+
+    return False
+
+
+def split_sentence_clauses(text: str) -> list[str]:
+    """Tách câu dài thành từng mệnh đề tự nhiên theo dấu câu để dịch lại chuẩn, không rớt vế cuối."""
+    parts = [
+        p.strip()
+        for p in re.split(r"(?<=[,;:.!?。！？、؛])\s*|\n+", (text or "").strip())
+        if p and p.strip()
+    ]
+    return parts if len(parts) > 1 else []
 
 
 def format_txt_timestamp(seconds: float) -> str:

@@ -217,8 +217,16 @@ def translate_batch_fast(
             parts = [p.strip() for p in _SPLIT_SEPARATOR_RE.split(translated_joined)]
             if len(parts) == len(chunk):
                 for orig_txt, trans_txt in zip(chunk, parts):
-                    final_txt = trans_txt if trans_txt else orig_txt
-                    _cache_put((lang, orig_txt), final_txt)
+                    # Nếu phần tử trong lô bị rỗng hoặc dịch sót nguyên gốc -> tự động dịch lại câu đơn đó!
+                    if (
+                        not trans_txt
+                        or "|||" in trans_txt
+                        or (trans_txt.strip().lower() == orig_txt.strip().lower() and len(orig_txt.strip()) >= 4)
+                    ):
+                        final_txt = _translate_single_safe(orig_txt, lang)
+                    else:
+                        final_txt = trans_txt
+                        _cache_put((lang, orig_txt), final_txt)
                     out_by_text[orig_txt] = final_txt
                 return lang, out_by_text
 

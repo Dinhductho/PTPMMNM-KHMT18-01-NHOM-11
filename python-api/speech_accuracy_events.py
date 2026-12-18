@@ -41,23 +41,23 @@ class RefinedCue:
 
 
 def get_accurate_whisper_kwargs() -> dict[str, Any]:
-    """Tham so Whisper toi uu cho ca giong noi nhanh va loi hat tren nen nhac."""
+    """Tham số Whisper nhạy tối đa để không bỏ sót từ nhỏ, phụ âm cuối hay câu ngắn đa ngôn ngữ."""
     return {
-        "beam_size": 3,
-        "best_of": 3,
-        "temperature": (0.0, 0.2, 0.4),
+        "beam_size": 5,
+        "best_of": 5,
+        "temperature": (0.0, 0.2, 0.4, 0.6),
         "vad_filter": True,
         "vad_parameters": {
-            "threshold": 0.25,
-            "min_speech_duration_ms": 100,
-            "min_silence_duration_ms": 300,
-            "speech_pad_ms": 350,
+            "threshold": 0.15,
+            "min_speech_duration_ms": 50,
+            "min_silence_duration_ms": 450,
+            "speech_pad_ms": 500,
         },
         "word_timestamps": True,
         "condition_on_previous_text": True,
-        "compression_ratio_threshold": 2.4,
-        "no_speech_threshold": 0.8,
-        "log_prob_threshold": -1.4,
+        "compression_ratio_threshold": 2.6,
+        "no_speech_threshold": 0.90,
+        "log_prob_threshold": -1.8,
     }
 
 
@@ -284,9 +284,9 @@ def detect_acoustic_events_in_gaps(
 
 
 def find_vocal_music_gaps(
-    audio_or_video_path: str, existing_cues: list[RefinedCue], min_gap_sec: float = 2.2
+    audio_or_video_path: str, existing_cues: list[RefinedCue], min_gap_sec: float = 0.9
 ) -> list[tuple[float, float]]:
-    """Tim cac khoang >= min_gap_sec co nang luong giong hat/nhac nhung bi Whisper VAD bo sot."""
+    """Tìm mọi khoảng trống >= 0.9s có tín hiệu giọng nói/hát thực tế bị Whisper VAD bỏ sót."""
     try:
         import av
         import numpy as np
@@ -335,6 +335,6 @@ def find_vocal_music_gaps(
         if len(seg) == 0:
             continue
         rms = float(np.sqrt(np.mean(seg ** 2)))
-        if rms >= 0.02:
+        if rms >= 0.008:
             active_gaps.append((round(g_start, 3), round(g_end, 3)))
     return active_gaps
