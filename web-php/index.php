@@ -1436,48 +1436,111 @@ $csrfToken = auth_csrf_token();
         #loading {
             display: none;
             margin-top: 14px;
-            background: rgba(0, 195, 255, 0.16);
-            border: 1px solid rgba(56, 228, 255, 0.48);
-            padding: 12px 14px;
-            border-radius: 12px;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(0, 195, 255, 0.14) 100%);
+            backdrop-filter: blur(18px) saturate(165%);
+            -webkit-backdrop-filter: blur(18px) saturate(165%);
+            border: 1px solid rgba(56, 228, 255, 0.45);
+            box-shadow: 0 14px 32px rgba(2, 8, 23, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+            padding: 16px 18px;
+            border-radius: 18px;
         }
         #loading.visible {
-            display: block;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            animation: pillPopIn 340ms var(--spring-bounce) both;
         }
         .spinner-row {
             display: flex;
             align-items: center;
-            gap: 10px;
-            font-weight: 600;
+            justify-content: center;
+            gap: 8px;
+            font-weight: 700;
             font-size: 13.5px;
             color: #E0F7FF;
-        }
-        .spinner-icon {
-            width: 18px;
-            height: 18px;
-            flex-shrink: 0;
-            animation: spin 1s linear infinite;
-        }
-        .progress-bar {
-            height: 6px;
-            background: rgba(0, 43, 54, 0.12);
-            border-radius: 999px;
-            overflow: hidden;
-            margin-top: 10px;
-        }
-        .progress-fill {
-            height: 100%;
-            width: 45%;
-            background: linear-gradient(90deg, var(--hg-cyan), #007799);
-            animation: pulseSlide 1.5s infinite ease-in-out;
+            text-align: center;
         }
 
-        @keyframes spin { to { transform: rotate(360deg); } }
-        @keyframes pulseSlide {
-            0% { transform: translateX(-85%); width: 45%; }
-            50% { width: 70%; }
-            100% { transform: translateX(220%); width: 45%; }
+        /* Cute Long Cat Loader (Meowish CSS Cat Spinner, transparent Liquid Glass) */
+        .cat-loader-stage {
+            position: relative;
+            width: 164px;
+            height: 164px;
+            display: grid;
+            place-items: center;
+            margin: 2px auto 0;
         }
+        .cat-center-text {
+            font-family: var(--font-sans);
+            font-size: 14px;
+            font-weight: 800;
+            letter-spacing: 0.03em;
+            color: #FFFFFF;
+            text-shadow: 0 2px 12px rgba(0, 195, 255, 0.65);
+            user-select: none;
+            z-index: 4;
+        }
+        .cat {
+            position: absolute;
+            inset: 0;
+            font-size: 10.5px;
+            filter: drop-shadow(0 6px 14px rgba(2, 8, 23, 0.35));
+        }
+        .cat__segment,
+        .cat__head-seg,
+        .cat__tail-seg {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            width: 2.7em;
+            height: 100%;
+            margin-left: -1.35em;
+            transform-origin: 50% 50%;
+            will-change: transform;
+            animation: catSegmentLoop 2s cubic-bezier(0.6, 0, 0.4, 1) infinite running;
+            animation-delay: calc(var(--i, 0) * -0.031s);
+        }
+        .cat__segment::before {
+            content: "";
+            display: block;
+            width: 100%;
+            height: 2.55em;
+            margin-top: 0.65em;
+            background: linear-gradient(180deg, #ffffff 20%, #e6e6e6 20% 80%, #ffffff 80%);
+            border-radius: 0.38em;
+        }
+        .cat__head-seg {
+            z-index: 3;
+            animation-delay: 0s;
+        }
+        .cat__head-art {
+            position: absolute;
+            top: -0.15em;
+            left: -0.82em;
+            width: 4.35em;
+            height: 4.15em;
+            transform: rotate(90deg);
+            pointer-events: none;
+        }
+        .cat__tail-seg {
+            z-index: 1;
+            animation-delay: -0.73s;
+        }
+        .cat__tail-art {
+            position: absolute;
+            top: 0.55em;
+            left: -0.35em;
+            width: 3.3em;
+            height: 2.65em;
+            transform: rotate(0deg);
+            pointer-events: none;
+        }
+        @keyframes catSegmentLoop {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
 
         /* ================= SECTION 2: STATS & STACK LOGOS ================= */
         .mist-band {
@@ -2258,14 +2321,16 @@ $csrfToken = auth_csrf_token();
             .play-pill-btn::after, .switcher-tab::after, .seo-pill::after {
                 display: none;
             }
-            .hero-copy, .translator-card, .drop-icon-circle, .spinner-icon {
+            .hero-copy, .translator-card, .drop-icon-circle {
                 animation: none;
+            }
+            .cat__segment, .cat__head-seg, .cat__tail-seg {
+                animation-duration: 2.4s;
             }
             .reveal-ready {
                 opacity: 1 !important;
                 transform: none !important;
             }
-            .progress-fill { animation: none; width: 100%; opacity: 0.8; }
         }
 
         /* ================= AUTH, TIER PERMISSIONS & VNĐ PRICING (LIQUID GLASS) ================= */
@@ -3223,13 +3288,42 @@ $csrfToken = auth_csrf_token();
                     </form>
 
                     <div id="loading" role="status" aria-live="polite" aria-atomic="true">
+                        <div class="cat-loader-stage" aria-hidden="true">
+                            <span class="cat-center-text">Loading...</span>
+                            <div class="cat">
+                                <div class="cat__tail-seg">
+                                    <svg class="cat__tail-art" viewBox="0 0 60 54" fill="none">
+                                        <path d="M56 14 C38 8, 22 6, 12 10 C4 14, 4 21, 14 21 C20 21, 24 23, 18 29 C8 36, 4 42, 12 45 C22 48, 38 42, 56 38 Z" fill="#FFFFFF"/>
+                                        <path d="M55 19 C38 14, 24 14, 16 17 C24 22, 26 28, 17 34 C25 36, 39 34, 55 32 Z" fill="#E6E6E6"/>
+                                    </svg>
+                                </div>
+                                <?php for ($catSeg = 23; $catSeg >= 1; $catSeg--): ?>
+                                    <div class="cat__segment" style="--i:<?= $catSeg ?>;"></div>
+                                <?php endfor; ?>
+                                <div class="cat__head-seg">
+                                    <svg class="cat__head-art" viewBox="0 0 72 72" fill="none">
+                                        <path d="M18 32 L13 11 C12 8, 16 7, 19 10 L29 22 Z" fill="#FFFFFF"/>
+                                        <path d="M19 28 L16 15 L25 23 Z" fill="#F9A8D4"/>
+                                        <path d="M54 32 L59 11 C60 8, 56 7, 53 10 L43 22 Z" fill="#FFFFFF"/>
+                                        <path d="M53 28 L56 15 L47 23 Z" fill="#F9A8D4"/>
+                                        <ellipse cx="36" cy="39" rx="22" ry="18.5" fill="#FFFFFF"/>
+                                        <ellipse cx="22" cy="43" rx="4.2" ry="2.6" fill="#FBCFE8" opacity="0.8"/>
+                                        <ellipse cx="50" cy="43" rx="4.2" ry="2.6" fill="#FBCFE8" opacity="0.8"/>
+                                        <circle cx="27" cy="37" r="4" fill="#1E293B"/>
+                                        <circle cx="25.8" cy="35.6" r="1.4" fill="#FFFFFF"/>
+                                        <circle cx="45" cy="37" r="4" fill="#1E293B"/>
+                                        <circle cx="43.8" cy="35.6" r="1.4" fill="#FFFFFF"/>
+                                        <ellipse cx="36" cy="42.2" rx="2.5" ry="1.8" fill="#FB7185"/>
+                                        <path d="M32 45.2 Q34 48 36 45.2 Q38 48 40 45.2" stroke="#475569" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+                                        <ellipse cx="22" cy="57" rx="5.5" ry="4.5" fill="#FFFFFF"/>
+                                        <ellipse cx="50" cy="57" rx="5.5" ry="4.5" fill="#FFFFFF"/>
+                                    </svg>
+                                </div>
+                            </div>
+                        </div>
                         <div class="spinner-row">
-                            <svg class="spinner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
-                            </svg>
                             <span>Đang lọc tạp âm, phân tích giọng nói đa ngôn ngữ và dịch phụ đề...</span>
                         </div>
-                        <div class="progress-bar" aria-hidden="true"><div class="progress-fill"></div></div>
                     </div>
                 </div>
             </div>
@@ -4082,6 +4176,9 @@ $csrfToken = auth_csrf_token();
         const formAlert = document.getElementById('formAlert');
         const formAlertText = document.getElementById('formAlertText');
         const loadingBox = document.getElementById('loading');
+        if (loadingBox && new URLSearchParams(window.location.search).get('preview_loading') === '1') {
+            loadingBox.classList.add('visible');
+        }
 
         const videoUrlInput = document.getElementById('videoUrlInput');
         const searchUrlBtn = document.getElementById('searchUrlBtn');
