@@ -335,11 +335,22 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
             gap: 20px;
-            align-items: start;
+            align-items: stretch;
+        }
+
+        .left-column {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            min-width: 0;
+            height: calc(100dvh - 110px);
+            position: sticky;
+            top: 16px;
         }
 
         .video-panel,
-        .editor-panel {
+        .editor-panel,
+        .nyan-companion-card {
             background: var(--glass-bg);
             backdrop-filter: var(--glass-blur);
             -webkit-backdrop-filter: var(--glass-blur);
@@ -351,8 +362,54 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
         }
 
         .video-panel {
-            position: sticky;
-            top: 16px;
+            flex-shrink: 0;
+        }
+
+        .nyan-companion-card {
+            flex: 1 1 auto;
+            min-height: 160px;
+            padding: 10px;
+            display: flex;
+            position: relative;
+            overflow: hidden;
+            transition: transform 300ms var(--spring-bounce), border-color var(--transition-fast);
+        }
+        .nyan-companion-card:hover {
+            border-color: var(--hg-border-strong);
+            transform: translateY(-2px);
+        }
+        .nyan-companion-media {
+            width: 100%;
+            height: 100%;
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            position: relative;
+            background: #071429;
+        }
+        .nyan-companion-video {
+            width: 100%;
+            height: 100%;
+            max-height: none;
+            object-fit: cover;
+            object-position: center;
+            display: block;
+            background: #071429;
+        }
+        .nyan-companion-pill {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            color: #E0F2FE;
+            background: rgba(8, 20, 38, 0.56);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            pointer-events: none;
         }
 
         .video-frame {
@@ -361,13 +418,13 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
             overflow: hidden;
         }
 
-        video {
+        video#player {
             width: 100%;
-            max-height: 54vh;
+            max-height: 44vh;
             display: block;
             background: #000000;
         }
-        video:focus-visible {
+        video#player:focus-visible {
             outline: 2px solid var(--hg-ring);
             outline-offset: 2px;
         }
@@ -490,6 +547,7 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
         }
 
         .editor-panel {
+            height: calc(100dvh - 110px);
             max-height: calc(100dvh - 110px);
             display: flex;
             flex-direction: column;
@@ -947,10 +1005,17 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
             .workspace {
                 grid-template-columns: 1fr;
             }
-            .video-panel {
+            .left-column {
                 position: static;
+                height: auto;
+            }
+            .nyan-companion-card {
+                flex: none;
+                aspect-ratio: 16 / 9;
+                min-height: 190px;
             }
             .editor-panel {
+                height: auto;
                 max-height: none;
             }
         }
@@ -1052,6 +1117,7 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
         </div>
 
         <main class="workspace">
+            <div class="left-column">
             <section class="video-panel" aria-label="Xem trước media và thao tác chính">
                 <div class="video-frame" style="<?= $isAudioOnly ? 'padding:22px 18px;display:flex;flex-direction:column;gap:14px;background:radial-gradient(circle at top right, rgba(0,195,255,0.22), rgba(6,20,40,0.86));' : '' ?>">
                     <?php if ($isAudioOnly): ?>
@@ -1122,6 +1188,17 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
                     <?php endif; ?>
                 </div>
             </section>
+
+            <aside class="nyan-companion-card" aria-label="Hình nền pixel Nyan Cat Car">
+                <div class="nyan-companion-media">
+                    <video class="nyan-companion-video" autoplay muted loop playsinline poster="assets/nyan-cat-car-poster.jpg" aria-hidden="true">
+                        <source src="assets/nyan-cat-car.mp4" type="video/mp4">
+                        <source src="assets/nyan-cat-car.webm" type="video/webm">
+                    </video>
+                    <span class="nyan-companion-pill">Nyan Cat Car • Pixel Live</span>
+                </div>
+            </aside>
+            </div>
 
             <section class="editor-panel" aria-label="Biên tập từng dòng phụ đề">
                 <div class="toolbar">
