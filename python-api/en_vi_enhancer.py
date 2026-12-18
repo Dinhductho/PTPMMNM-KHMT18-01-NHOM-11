@@ -34,7 +34,7 @@ VALID_SOURCE_LANGS: frozenset[str] = frozenset(
         "ja", "ko", "zh-cn", "zh", "fr", "de", "es", "ru", "th", "pt", "it", "id", "ar", "hi",
     }
 )
-VALID_SPLIT_MODES: frozenset[str] = frozenset({"auto", "silence", "fixed"})
+VALID_SPLIT_MODES: frozenset[str] = frozenset({"auto", "silence", "fixed", "vocal"})
 
 _NON_LATIN_SCRIPT_RE = re.compile(
     r"[\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af\u4e00-\u9fff\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u097f]"
@@ -51,62 +51,20 @@ _GOOGLE_SOURCE_CODE_MAP: dict[str, str] = {
 }
 
 _LANGUAGE_WHISPER_PROMPTS: dict[str, tuple[str | None, str]] = {
-    "vi": (
-        "vi",
-        "Xin chào, đây là bản ghi âm và hội thoại tiếng Việt chuẩn chính tả, đầy đủ dấu thanh và dấu câu tự nhiên.",
-    ),
-    "en": (
-        "en",
-        "Hello everyone, this is clear spoken English dialogue or song lyrics with complete words and accurate punctuation.",
-    ),
-    "mixed": (
-        None,
-        "Xin chào các bạn, hôm nay chúng ta trao đổi song ngữ Tiếng Việt kết hợp English, 日本語, 한국어 rõ ràng, không bỏ sót từ nào.",
-    ),
-    "ja": (
-        "ja",
-        "こんにちは。日本語の会話や歌詞を、一語も落とさず正確な句読点で書き起こします。",
-    ),
-    "ko": (
-        "ko",
-        "안녕하세요. 한국어 대화와 노래 가사를 한 단어도 빠짐없이 정확한 맞춤법으로 받아씁니다.",
-    ),
-    "zh-cn": (
-        "zh",
-        "你好，这是一段清晰的中文语音，请完整准确地逐字转录每一句话，不要遗漏任何词语。",
-    ),
-    "fr": (
-        "fr",
-        "Bonjour à tous, voici une transcription complète en français avec toute la ponctuation.",
-    ),
-    "de": (
-        "de",
-        "Hallo zusammen, hier ist ein vollständiges deutsches Transkript ohne ausgelassene Wörter.",
-    ),
-    "es": (
-        "es",
-        "Hola a todos, esta es una transcripción completa en español sin omitir ninguna palabra.",
-    ),
-    "ru": (
-        "ru",
-        "Привет всем, это полная и точная расшифровка русской речи без пропусков.",
-    ),
-    "th": (
-        "th",
-        "สวัสดีครับ นี่คือการถอดเสียงภาษาไทยอย่างละเอียดครบถ้วนทุกคำ",
-    ),
-    "pt": (
-        "pt",
-        "Olá a todos, esta é uma transcrição completa em português sem omitir nenhuma palavra.",
-    ),
-    "it": (
-        "it",
-        "Ciao a tutti, questa è una trascrizione completa in italiano senza omettere alcuna parola.",
-    ),
-    "id": (
-        "id",
-        "Halo semuanya, ini adalah transkripsi bahasa Indonesia yang lengkap tanpa melewatkan satu kata pun.",
-    ),
+    "vi": ("vi", "Xin chào, hội thoại tiếng Việt chuẩn dấu."),
+    "en": ("en", "Hello, natural English."),
+    "mixed": (None, "Trao đổi song ngữ Việt và English."),
+    "ja": ("ja", "こんにちは。自然な日本語。"),
+    "ko": ("ko", "안녕하세요. 자연스러운 한국어."),
+    "zh-cn": ("zh", "你好，标准中文语音。"),
+    "fr": ("fr", "Bonjour, français naturel."),
+    "de": ("de", "Hallo, natürliches Deutsch."),
+    "es": ("es", "Hola, español natural."),
+    "ru": ("ru", "Привет, естественная русская речь."),
+    "th": ("th", "สวัสดี ภาษาไทยชัดเจน"),
+    "pt": ("pt", "Olá, português natural."),
+    "it": ("it", "Ciao, italiano naturale."),
+    "id": ("id", "Halo, bahasa Indonesia."),
 }
 
 # Dấu tiếng Việt đầy đủ (giúp phân biệt tiếng Việt thật với tiếng Anh/Pháp)
@@ -183,15 +141,11 @@ def build_bilingual_whisper_options(
         opts["initial_prompt"] = prompt
     elif lang_mode != "auto":
         opts["language"] = lang_mode[:2]
-        opts["initial_prompt"] = "Transcribe every spoken word completely with natural punctuation."
+        opts.pop("initial_prompt", None)
     else:
-        # Chế độ auto: để Whisper tự nhận diện ngôn ngữ từng đoạn và giữ chuẩn mọi thứ tiếng
+        # Chế độ auto: không cài prompt để tránh Whisper thiên vị tiếng Việt ở intro nhạc hay nhái câu prompt
         opts.pop("language", None)
-        if not opts.get("initial_prompt"):
-            opts["initial_prompt"] = (
-                "Xin chào. Hello. こんにちは. 안녕하세요. 你好. Bonjour. "
-                "Hãy phiên âm đầy đủ từng chữ theo đúng ngôn ngữ đang nói."
-            )
+        opts.pop("initial_prompt", None)
 
     return opts
 
@@ -318,6 +272,28 @@ def build_fixed_time_windows(
     return windows
 
 
+def build_overlapping_vocal_windows(
+    total_duration: float,
+    chunk_sec: float = 24.0,
+    overlap_sec: float = 1.2,
+) -> list[SpeechWindow]:
+    """Chia bài hát/rap thành các đoạn 24s có gối đầu 1.2s để từng đoạn tự nhận đúng ngôn ngữ & không rớt biên câu."""
+    if total_duration <= 0.1:
+        return []
+    if total_duration <= chunk_sec + 2.0:
+        return [SpeechWindow(start=0.0, end=round(total_duration, 3))]
+    windows: list[SpeechWindow] = []
+    step = max(8.0, chunk_sec - overlap_sec)
+    cur = 0.0
+    while cur < total_duration - 0.3:
+        nxt = min(total_duration, cur + chunk_sec)
+        windows.append(SpeechWindow(start=round(cur, 3), end=round(nxt, 3)))
+        if nxt >= total_duration:
+            break
+        cur += step
+    return windows
+
+
 def detect_speech_windows(
     audio_path: str | Path,
     split_mode: str = "silence",
@@ -326,7 +302,7 @@ def detect_speech_windows(
     keep_silence: float = 0.3,
     max_chunk_sec: float = 40.0,
 ) -> list[SpeechWindow]:
-    """Phát hiện các đoạn giọng nói theo khoảng lặng hoặc theo khung thời gian 40 giây."""
+    """Phát hiện các đoạn giọng nói theo khoảng lặng, theo khung 40s, hoặc cửa sổ 24s chuyên bài hát Vocal."""
     mode = normalize_split_mode(split_mode)
     if mode == "auto":
         return []
@@ -338,6 +314,9 @@ def detect_speech_windows(
     total_duration = probe_audio_duration(audio_path, ffmpeg_exe=ffmpeg)
     if total_duration <= 0.2:
         return []
+
+    if mode == "vocal":
+        return build_overlapping_vocal_windows(total_duration, chunk_sec=24.0, overlap_sec=1.2)
 
     if mode == "fixed":
         return build_fixed_time_windows(total_duration, chunk_sec=max_chunk_sec)
@@ -471,6 +450,23 @@ def transcribe_with_split_windows(
     collected: list[WindowSegment] = []
     lang_counts: dict[str, int] = {}
 
+    mode = normalize_split_mode(split_mode)
+    is_vocal_mode = mode == "vocal"
+    effective_kwargs = dict(whisper_kwargs)
+    if is_vocal_mode:
+        effective_kwargs.update(
+            {
+                "beam_size": max(3, int(effective_kwargs.get("beam_size", 3))),
+                "temperature": (0.0, 0.2, 0.4),
+                "vad_filter": False,
+                "repetition_penalty": 1.22,
+                "no_repeat_ngram_size": 3,
+                "condition_on_previous_text": False,
+                "no_speech_threshold": 0.92,
+                "log_prob_threshold": -1.8,
+            }
+        )
+
     for idx, win in enumerate(windows):
         dur = round(win.end - win.start, 3)
         if dur < 0.25:
@@ -478,24 +474,28 @@ def transcribe_with_split_windows(
         with tempfile.NamedTemporaryFile(suffix=f"_win_{idx}.wav", delete=False) as tmp:
             win_wav = Path(tmp.name)
         try:
+            ff_cmd = [
+                ffmpeg,
+                "-y",
+                "-threads",
+                "0",
+                "-ss",
+                f"{win.start:.3f}",
+                "-t",
+                f"{dur:.3f}",
+                "-i",
+                audio_input,
+            ]
+            if is_vocal_mode:
+                ff_cmd.extend(
+                    [
+                        "-af",
+                        "highpass=f=170,lowpass=f=6800,equalizer=f=2200:t=q:w=1.2:g=5,equalizer=f=3600:t=q:w=1.3:g=4,dynaudnorm=p=0.92",
+                    ]
+                )
+            ff_cmd.extend(["-ar", "16000", "-ac", "1", str(win_wav)])
             proc = subprocess.run(
-                [
-                    ffmpeg,
-                    "-y",
-                    "-threads",
-                    "0",
-                    "-ss",
-                    f"{win.start:.3f}",
-                    "-t",
-                    f"{dur:.3f}",
-                    "-i",
-                    audio_input,
-                    "-ar",
-                    "16000",
-                    "-ac",
-                    "1",
-                    str(win_wav),
-                ],
+                ff_cmd,
                 capture_output=True,
                 timeout=30,
                 check=False,
@@ -503,7 +503,7 @@ def transcribe_with_split_windows(
             if proc.returncode != 0 or not win_wav.is_file():
                 continue
 
-            seg_iter, info = model.transcribe(str(win_wav), **whisper_kwargs)
+            seg_iter, info = model.transcribe(str(win_wav), **effective_kwargs)
             seg_list = list(seg_iter)
             win_lang = getattr(info, "language", None)
             if win_lang:
@@ -568,9 +568,23 @@ def transcribe_with_split_windows(
     return collected, dominant_lang
 
 
+_LYRIC_SLANG_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bwanna\b", re.IGNORECASE), "want to"),
+    (re.compile(r"\bgonna\b", re.IGNORECASE), "going to"),
+    (re.compile(r"\bgotta\b", re.IGNORECASE), "got to"),
+    (re.compile(r"\btryna\b", re.IGNORECASE), "trying to"),
+    (re.compile(r"\boutta\b", re.IGNORECASE), "out of"),
+    (re.compile(r"\bkinda\b", re.IGNORECASE), "kind of"),
+    (re.compile(r"\bimma\b", re.IGNORECASE), "I am going to"),
+    (re.compile(r"(?<!\w)(?:'cause|cuz)\b", re.IGNORECASE), "because"),
+)
+
+
 def prepare_text_for_en_vi_translation(text: str) -> str:
-    """Làm sạch câu tiếng Anh/đa ngôn ngữ trước khi đưa vào bộ dịch sang tiếng Việt."""
+    """Làm sạch câu/lời bài hát nhanh (khử lặp từ, mở rộng tiếng lóng hát nhanh) trước khi dịch."""
     cleaned = DUPLICATE_WORD_RE.sub(r"\1", (text or "").strip())
+    for pattern, repl in _LYRIC_SLANG_REPLACEMENTS:
+        cleaned = pattern.sub(repl, cleaned)
     cleaned = SPACE_BEFORE_PUNCT_RE.sub(r"\1", cleaned)
     cleaned = MULTI_SPACE_RE.sub(" ", cleaned).strip()
     return cleaned

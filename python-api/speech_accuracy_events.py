@@ -41,7 +41,7 @@ class RefinedCue:
 
 
 def get_accurate_whisper_kwargs() -> dict[str, Any]:
-    """Tham số Whisper nhạy tối đa để không bỏ sót từ nhỏ, phụ âm cuối hay câu ngắn đa ngôn ngữ."""
+    """Tham số Whisper nhạy tối đa cho hát nhanh/đa ngôn ngữ và chống vòng lặp ảo giác."""
     return {
         "beam_size": 5,
         "best_of": 5,
@@ -55,9 +55,12 @@ def get_accurate_whisper_kwargs() -> dict[str, Any]:
         },
         "word_timestamps": True,
         "condition_on_previous_text": True,
-        "compression_ratio_threshold": 2.6,
+        "compression_ratio_threshold": 2.4,
         "no_speech_threshold": 0.90,
         "log_prob_threshold": -1.8,
+        "repetition_penalty": 1.18,
+        "no_repeat_ngram_size": 3,
+        "hallucination_silence_threshold": 1.5,
     }
 
 
@@ -338,3 +341,101 @@ def find_vocal_music_gaps(
         if rms >= 0.008:
             active_gaps.append((round(g_start, 3), round(g_end, 3)))
     return active_gaps
+
+
+def _norm_loop_key(text: str) -> str:
+    return re.sub(r"[^\w]", "", (text or "").lower(), flags=re.UNICODE)
+
+
+def is_repetitive_or_broken_cue(text: str) -> bool:
+    """Phát hiện đoạn bị Whisper lặp từ vô nghĩa khi gặp nhịp nhạc đều (vd: 'nâ, nâ, nâ, nâ')."""
+    words = [w.lower() for w in re.findall(r"[^\W\d_]+", text or "", flags=re.UNICODE)]
+    if len(words) < 4:
+        return False
+    unique_ratio = len(set(words)) / len(words)
+    if len(words) >= 5 and unique_ratio <= 0.35:
+        return True
+    # Lặp liên tiếp cùng 1 từ ngắn >= 4 lần ("na na na na")
+    streak = 1
+    for i in range(1, len(words)):
+        if words[i] == words[i - 1]:
+            streak += 1
+            if streak >= 4:
+                return True
+        else:
+            streak = 1
+    return False
+
+
+def find_broken_or_repetitive_spans(
+    cues: list[RefinedCue],
+) -> tuple[list[tuple[float, float]], set[int]]:
+    """Tìm các vùng bị kẹt lặp (>=3 lần liên tiếp) hoặc quá thưa chữ (>6s) để tách Vocal decode lại."""
+    spans: list[tuple[float, float]] = []
+    bad_indices: set[int] = set()
+    n = len(cues)
+    i = 0
+    while i < n:
+        cue = cues[i]
+        if cue.is_audio_event:
+            i += 1
+            continue
+
+        key_i = _norm_loop_key(cue.text)
+        j = i + 1
+        while j < n and not cues[j].is_audio_event and key_i and _norm_loop_key(cues[j].text) == key_i:
+            j += 1
+
+        if j - i >= 3:
+            spans.append((round(cues[i].start, 3), round(cues[j - 1].end, 3)))
+            bad_indices.update(range(i, j))
+            i = j
+            continue
+
+        dur = float(cue.end) - float(cue.start)
+        word_count = len(re.findall(r"\w+", cue.text or ""))
+        if is_repetitive_or_broken_cue(cue.text) or (dur >= 6.0 and word_count <= max(2, int(dur * 0.45))):
+            spans.append((round(cue.start, 3), round(cue.end, 3)))
+            bad_indices.add(i)
+        i += 1
+
+    # Gộp các span liền kề cách nhau < 1.5s và cắt tối đa <= 35s mỗi mảnh để Whisper decode tối ưu
+    merged: list[tuple[float, float]] = []
+    for s, e in sorted(spans):
+        if e - s < 0.8:
+            continue
+        if merged and s <= merged[-1][1] + 1.5 and (e - merged[-1][0]) <= 32.0:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+        else:
+            cur = s
+            while cur < e - 0.5:
+                nxt = min(e, cur + 30.0)
+                merged.append((round(cur, 3), round(nxt, 3)))
+                cur = nxt
+    return merged, bad_indices
+
+
+def collapse_excessive_repetitions(cues: list[RefinedCue], max_consecutive: int = 2) -> list[RefinedCue]:
+    """Chặn đứng hiện tượng tràn bảng phụ đề do cùng một câu bị lặp quá 2 lần liên tiếp."""
+    cleaned: list[RefinedCue] = []
+    prev_key = ""
+    streak = 0
+    for cue in cues:
+        if cue.is_audio_event:
+            cleaned.append(cue)
+            prev_key = ""
+            streak = 0
+            continue
+        k = _norm_loop_key(cue.text)
+        if k and k == prev_key:
+            streak += 1
+            if streak <= max_consecutive:
+                cleaned.append(cue)
+            else:
+                # Kéo nhẹ mốc end của cue giữ lại cuối cùng nếu liên tiếp
+                cleaned[-1].end = max(cleaned[-1].end, cue.end)
+        else:
+            prev_key = k
+            streak = 1
+            cleaned.append(cue)
+    return cleaned

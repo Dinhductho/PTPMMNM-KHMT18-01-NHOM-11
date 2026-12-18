@@ -194,16 +194,22 @@ except ImportError:
 try:
     from speech_accuracy_events import (
         RefinedCue,
+        collapse_excessive_repetitions,
         detect_acoustic_events_in_gaps,
+        find_broken_or_repetitive_spans,
         find_vocal_music_gaps,
         get_accurate_whisper_kwargs,
+        is_repetitive_or_broken_cue,
         refine_and_split_segments,
     )
 except ImportError:
     RefinedCue = None
+    collapse_excessive_repetitions = None
     detect_acoustic_events_in_gaps = None
+    find_broken_or_repetitive_spans = None
     find_vocal_music_gaps = None
     get_accurate_whisper_kwargs = None
+    is_repetitive_or_broken_cue = None
     refine_and_split_segments = None
 
 try:
@@ -613,7 +619,9 @@ def translate_to_vietnamese(
 
 
 _HALLUCINATION_RE = __import__("re").compile(
-    r"^(subtitles by .*|amara\.org.*|captioning by .*|transcribed by .*)$",
+    r"^(subtitles by .*|amara\.org.*|captioning by .*|transcribed by .*|"
+    r"transcribe every spoken word.*|hãy phiên âm.*|chép lời tất cả.*|"
+    r"hãy subscribe cho kênh ghiền mì gõ.*)$",
     __import__("re").IGNORECASE,
 )
 
@@ -621,49 +629,64 @@ _HALLUCINATION_RE = __import__("re").compile(
 def _recover_song_lyrics(
     audio_input: str, existing_cues: list[Any], fast_mode: bool = True, source_lang: str = "auto"
 ) -> list[Any]:
-    """Khôi phục mọi đoạn lời thoại hoặc lời hát bị Whisper VAD cắt sót (từ 0.9s trở lên)."""
-    if (
-        find_vocal_music_gaps is None
-        or extract_vocal_segment_wav is None
-        or refine_and_split_segments is None
-    ):
+    """Khôi phục mọi đoạn lời hát nhanh/rap bị VAD cắt sót hoặc bị Whisper lặp chữ/lỗi nhịp bằng tách Vocal."""
+    if extract_vocal_segment_wav is None or refine_and_split_segments is None:
         return existing_cues
 
-    gaps = find_vocal_music_gaps(audio_input, existing_cues, min_gap_sec=0.9)
-    if not gaps:
-        return existing_cues
+    bad_indices: set[int] = set()
+    broken_spans: list[tuple[float, float]] = []
+    if find_broken_or_repetitive_spans is not None:
+        broken_spans, bad_indices = find_broken_or_repetitive_spans(existing_cues)
+
+    gaps: list[tuple[float, float]] = (
+        find_vocal_music_gaps(audio_input, existing_cues, min_gap_sec=0.9)
+        if find_vocal_music_gaps is not None
+        else []
+    )
+    target_spans = [*broken_spans, *gaps]
+    if not target_spans:
+        cleaned_only = [
+            c for idx, c in enumerate(existing_cues)
+            if idx not in bad_indices and not _HALLUCINATION_RE.fullmatch((c.text or "").strip())
+        ]
+        return collapse_excessive_repetitions(cleaned_only) if collapse_excessive_repetitions else cleaned_only
 
     recovered_cues: list[Any] = []
+    recovered_spans: list[tuple[float, float]] = []
     source_path = Path(audio_input)
     whisper_model = get_model()
 
-    for idx, (g_start, g_end) in enumerate(gaps[:18]):
+    for idx, (g_start, g_end) in enumerate(target_spans[:24]):
         seg_wav = extract_vocal_segment_wav(source_path, g_start, g_end, seg_index=idx)
         if seg_wav is None:
             continue
         try:
             lyric_kwargs: dict[str, Any] = {
-                "beam_size": 2 if fast_mode else 3,
-                "best_of": 2 if fast_mode else 3,
-                "temperature": (0.0, 0.2) if fast_mode else (0.0, 0.2, 0.4),
+                "beam_size": 3 if fast_mode else 4,
+                "best_of": 3 if fast_mode else 4,
+                "temperature": (0.0, 0.2, 0.4),
                 "vad_filter": False,
                 "word_timestamps": True,
                 "condition_on_previous_text": False,
-                "no_speech_threshold": 0.95,
+                "no_speech_threshold": 0.94,
                 "log_prob_threshold": -1.8,
-                "compression_ratio_threshold": 2.6,
-                "initial_prompt": "Transcribe every spoken word and lyric completely without skipping.",
+                "compression_ratio_threshold": 2.4,
+                "repetition_penalty": 1.22,
+                "no_repeat_ngram_size": 3,
             }
             if build_bilingual_whisper_options is not None and source_lang not in ("auto", "mixed", ""):
                 lyric_kwargs = build_bilingual_whisper_options(lyric_kwargs, source_lang=source_lang)
             seg_iter, _ = whisper_model.transcribe(str(seg_wav), **lyric_kwargs)
             raw_lyric_segs = list(seg_iter)
             parsed = refine_and_split_segments(raw_lyric_segs)
+            span_added = False
             for cue in parsed:
                 cleaned_t = cue.text.strip()
                 if cue.is_audio_event or not cleaned_t:
                     continue
                 if _HALLUCINATION_RE.fullmatch(cleaned_t):
+                    continue
+                if is_repetitive_or_broken_cue is not None and is_repetitive_or_broken_cue(cleaned_t):
                     continue
                 if not any(ch.isalpha() for ch in cleaned_t):
                     continue
@@ -673,26 +696,32 @@ def _recover_song_lyrics(
                     continue
                 cue.is_lyric = True
                 recovered_cues.append(cue)
+                span_added = True
+            if span_added:
+                recovered_spans.append((g_start, g_end))
         except Exception:
             pass
         finally:
             seg_wav.unlink(missing_ok=True)
 
-    if not recovered_cues:
-        return existing_cues
-
-    # Loại bỏ nhãn [Âm nhạc] cũ nếu đã khôi phục được lời hát thật trong khoảng thời gian đó
+    # Giữ lại cue sạch ban đầu; xóa cue lặp/rác/nhái prompt hoặc nằm trong vùng đã khôi phục thành công
     kept_existing = []
-    for c in existing_cues:
+    for idx, c in enumerate(existing_cues):
+        c_text = (getattr(c, "text", "") or "").strip()
+        if _HALLUCINATION_RE.fullmatch(c_text):
+            continue
+        if idx in bad_indices:
+            overlaps_fixed = any(not (s_e <= c.start or s_s >= c.end) for s_s, s_e in recovered_spans)
+            if overlaps_fixed or (is_repetitive_or_broken_cue is not None and is_repetitive_or_broken_cue(c_text)):
+                continue
         if getattr(c, "is_audio_event", False):
-            overlaps_lyric = any(
-                not (rc.end <= c.start or rc.start >= c.end) for rc in recovered_cues
-            )
+            overlaps_lyric = any(not (rc.end <= c.start or rc.start >= c.end) for rc in recovered_cues)
             if overlaps_lyric:
                 continue
         kept_existing.append(c)
 
-    return sorted([*kept_existing, *recovered_cues], key=lambda c: c.start)
+    merged = sorted([*kept_existing, *recovered_cues], key=lambda c: c.start)
+    return collapse_excessive_repetitions(merged) if collapse_excessive_repetitions is not None else merged
 
 
 @app.post("/generate")

@@ -695,6 +695,56 @@ class SubtitleApiTddTests(unittest.TestCase):
         self.assertIsNone(main._HALLUCINATION_RE.fullmatch("Bye"))
         self.assertIsNotNone(main._HALLUCINATION_RE.fullmatch("Subtitles by Amara.org"))
 
+    def test_song_fast_singing_anti_loop_and_vocal_recovery(self):
+        """[lyrics & rapid-singing] Chống lặp vô tận ('nâ, nâ', 'Người mà hồn' x N), loại prompt echo, chuẩn hóa slang hát nhanh và tách cửa sổ Vocal."""
+        from en_vi_enhancer import (
+            build_bilingual_whisper_options,
+            build_overlapping_vocal_windows,
+            prepare_text_for_en_vi_translation,
+        )
+        from speech_accuracy_events import (
+            RefinedCue,
+            collapse_excessive_repetitions,
+            find_broken_or_repetitive_spans,
+            is_repetitive_or_broken_cue,
+        )
+
+        # 1. Ở chế độ auto: không cài initial_prompt để tránh Whisper chép lại vào intro nhạc
+        auto_opts = build_bilingual_whisper_options({"beam_size": 1}, source_lang="auto")
+        self.assertNotIn("initial_prompt", auto_opts)
+        self.assertNotIn("language", auto_opts)
+
+        # 2. Phát hiện chuẩn xác vòng lặp âm tiết & chuỗi lặp liên tiếp + đoạn thưa chữ quá dài
+        self.assertTrue(is_repetitive_or_broken_cue("Nói, nâ, nâ, nâ, nâ, nâ, nâ"))
+        self.assertFalse(is_repetitive_or_broken_cue("We'll always have a good time together"))
+
+        cues = [
+            RefinedCue(start=4.4, end=42.1, text="Đông bận"),  # 37.7s mà chỉ có 2 từ -> cần tách vocal đọc lại!
+            RefinedCue(start=67.0, end=69.0, text="Người mà hồn"),
+            RefinedCue(start=69.0, end=71.0, text="Người mà hồn"),
+            RefinedCue(start=71.0, end=73.0, text="Người mà hồn"),
+            RefinedCue(start=73.0, end=75.0, text="Người mà hồn"),
+        ]
+        spans, bad_idx = find_broken_or_repetitive_spans(cues)
+        self.assertGreaterEqual(len(spans), 2)
+        self.assertIn(0, bad_idx)
+        self.assertTrue({1, 2, 3, 4}.issubset(bad_idx))
+
+        collapsed = collapse_excessive_repetitions(cues, max_consecutive=2)
+        self.assertEqual(len([c for c in collapsed if c.text == "Người mà hồn"]), 2)
+
+        # 3. Chia cửa sổ Vocal 24s có gối đầu 1.2s để không rớt chữ biên câu
+        v_wins = build_overlapping_vocal_windows(60.0, chunk_sec=24.0, overlap_sec=1.2)
+        self.assertGreaterEqual(len(v_wins), 3)
+        self.assertGreater(v_wins[0].end, v_wins[1].start)
+
+        # 4. Chuẩn hóa từ lóng trong bài hát/rap nhanh trước khi dịch sang tiếng Việt
+        norm_lyric = prepare_text_for_en_vi_translation("Imma tryna dance cuz I wanna hold you")
+        self.assertIn("I am going to trying to dance because I want to hold you", norm_lyric)
+
+        # 5. Chặn đứng các câu echo từ prompt cũ
+        self.assertIsNotNone(main._HALLUCINATION_RE.fullmatch("Chép lời tất cả các từ được nói và lời bài hát"))
+
 
 if __name__ == "__main__":
     unittest.main()

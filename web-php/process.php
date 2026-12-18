@@ -120,7 +120,7 @@ $rawSourceLang = strtolower(trim((string) ($_POST['source_lang'] ?? 'auto')));
 $allowedSourceLangs = ['auto', 'mixed', 'en', 'vi', 'ja', 'ko', 'zh-cn', 'fr', 'de', 'es', 'ru', 'th', 'pt', 'it', 'id', 'ar', 'hi'];
 $sourceLang = in_array($rawSourceLang, $allowedSourceLangs, true) ? $rawSourceLang : 'auto';
 $rawSplitMode = strtolower(trim((string) ($_POST['split_mode'] ?? 'auto')));
-$splitMode = in_array($rawSplitMode, ['auto', 'silence', 'fixed'], true) ? $rawSplitMode : 'auto';
+$splitMode = in_array($rawSplitMode, ['auto', 'silence', 'fixed', 'vocal'], true) ? $rawSplitMode : 'auto';
 
 $payload = json_encode([
     'video_path' => $videoFullPath,

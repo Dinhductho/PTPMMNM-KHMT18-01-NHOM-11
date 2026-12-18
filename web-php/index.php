@@ -3143,9 +3143,10 @@ $csrfToken = auth_csrf_token();
                                     </select>
                                 </div>
                                 <div class="en-vi-field">
-                                    <label for="splitModeSelect">Kiểu cắt đoạn âm thanh</label>
+                                    <label for="splitModeSelect">Kiểu phân tích âm thanh</label>
                                     <select id="splitModeSelect" name="split_mode" class="en-vi-select">
-                                        <option value="auto" selected>Tự động thông minh (Whisper VAD)</option>
+                                        <option value="auto" selected>Tự động thông minh (Khôi phục đoạn lặp)</option>
+                                        <option value="vocal">Chuyên Bài hát / Rap / Hát nhanh (Tách Vocal)</option>
                                         <option value="silence">Cắt theo khoảng lặng (Speech-To-Text)</option>
                                         <option value="fixed">Chia lát 40 giây (Hội thoại dài)</option>
                                     </select>

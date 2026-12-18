@@ -91,9 +91,9 @@ def extract_fast_audio_wav(video_path: Path, denoise: bool = False, fast_mode: b
     ]
     if denoise:
         filter_chain = (
-            "highpass=f=85,lowpass=f=7800"
+            "highpass=f=120,lowpass=f=7400,equalizer=f=2400:t=q:w=1.2:g=3,dynaudnorm=p=0.90"
             if fast_mode
-            else "highpass=f=85,lowpass=f=7800,afftdn=nf=-20,dynaudnorm=p=0.9"
+            else "highpass=f=140,lowpass=f=7200,equalizer=f=2400:t=q:w=1.2:g=4,afftdn=nf=-20,dynaudnorm=p=0.92"
         )
         cmd.extend(["-af", filter_chain])
     cmd.extend(["-ac", "1", "-ar", "16000", str(tmp_wav)])
@@ -136,7 +136,7 @@ def extract_vocal_segment_wav(
         str(source_path),
         "-vn",
         "-af",
-        "highpass=f=120,lowpass=f=5500,equalizer=f=1800:t=q:w=1.0:g=5,equalizer=f=3000:t=q:w=1.2:g=3,dynaudnorm=p=0.92",
+        "highpass=f=170,lowpass=f=6800,equalizer=f=2200:t=q:w=1.2:g=5,equalizer=f=3600:t=q:w=1.3:g=4,dynaudnorm=p=0.92",
         "-ac",
         "1",
         "-ar",
