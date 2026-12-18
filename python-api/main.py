@@ -480,7 +480,15 @@ def get_model() -> Any:
                 raise RuntimeError(
                     "Chưa cài đặt thư viện faster-whisper. Hãy chạy: pip install -r python-api/requirements.txt"
                 )
-            model_size = os.environ.get("WHISPER_MODEL_SIZE", "base").strip() or "base"
+            env_model = os.environ.get("WHISPER_MODEL_SIZE", "").strip()
+            if env_model:
+                model_size = env_model
+            else:
+                small_cache = (
+                    Path.home() / ".cache" / "huggingface" / "hub" / "models--Systran--faster-whisper-small" / "snapshots"
+                )
+                has_cached_small = small_cache.is_dir() and any(small_cache.glob("*/model.bin"))
+                model_size = "small" if has_cached_small else "base"
             if get_optimal_cpu_workers is not None:
                 cpu_threads, num_workers = get_optimal_cpu_workers()
                 model = WhisperModel(
@@ -667,6 +675,8 @@ def translate_to_vietnamese(
 _HALLUCINATION_RE = __import__("re").compile(
     r"^(subtitles by .*|amara\.org.*|captioning by .*|transcribed by .*|"
     r"transcribe every spoken word.*|hãy phiên âm.*|chép lời tất cả.*|"
+    r"xin chào,?\s*hội thoại tiếng việt chuẩn dấu\.?|"
+    r"hello,?\s*natural english\.?|trao đổi song ngữ việt và english\.?|"
     r"hãy subscribe cho kênh ghiền mì gõ.*)$",
     __import__("re").IGNORECASE,
 )
@@ -722,6 +732,7 @@ def _recover_song_lyrics(
             }
             if build_bilingual_whisper_options is not None and source_lang not in ("auto", "mixed", ""):
                 lyric_kwargs = build_bilingual_whisper_options(lyric_kwargs, source_lang=source_lang)
+                lyric_kwargs.pop("initial_prompt", None)
             seg_iter, _ = whisper_model.transcribe(str(seg_wav), **lyric_kwargs)
             raw_lyric_segs = list(seg_iter)
             parsed = refine_and_split_segments(raw_lyric_segs)
@@ -806,8 +817,8 @@ def generate_subtitle(req: VideoRequest):
         if get_accurate_whisper_kwargs is not None:
             whisper_kwargs = get_accurate_whisper_kwargs()
             if req.fast_mode:
-                whisper_kwargs["beam_size"] = 1
-                whisper_kwargs["best_of"] = 1
+                whisper_kwargs["beam_size"] = 2 if req_source_lang == "vi" else 1
+                whisper_kwargs["best_of"] = 2 if req_source_lang == "vi" else 1
                 whisper_kwargs["temperature"] = 0.0
                 whisper_kwargs["condition_on_previous_text"] = False
         else:
@@ -837,8 +848,24 @@ def generate_subtitle(req: VideoRequest):
         # [Nhiem vu 1 & 2 - Van Dinh Ninh] Tach cau doc nhanh/niu tu & khoi phuc loi thoai/bai hat bi VAD bo sot
         if refine_and_split_segments is not None:
             cues = refine_and_split_segments(raw_segments)
+            # Nếu đang ở chế độ auto nhưng bài hát/video chủ đạo là tiếng Việt -> khóa ngôn ngữ khôi phục là 'vi'
+            # để tránh các đoạn hát ngân rung bị nghe nhầm sang Nhật (Chuo-ku), Anh, Pháp, Bồ Đào Nha!
+            lyric_lang_hint = req_source_lang
+            if lyric_lang_hint == "auto":
+                vi_cue_count = sum(
+                    1
+                    for c in cues
+                    if not getattr(c, "is_audio_event", False)
+                    and (
+                        (is_clean_vietnamese_sentence is not None and is_clean_vietnamese_sentence(c.text))
+                        or (detect_segment_language is not None and detect_segment_language(c.text, default_lang=detected_lang) == "vi")
+                    )
+                )
+                spoken_count = sum(1 for c in cues if not getattr(c, "is_audio_event", False))
+                if detected_lang == "vi" or (spoken_count > 0 and (vi_cue_count / spoken_count) >= 0.55):
+                    lyric_lang_hint = "vi"
             cues = _recover_song_lyrics(
-                audio_input, cues, fast_mode=req.fast_mode, source_lang=req_source_lang
+                audio_input, cues, fast_mode=req.fast_mode, source_lang=lyric_lang_hint
             )
             if req.detect_events and detect_acoustic_events_in_gaps is not None:
                 cues = detect_acoustic_events_in_gaps(audio_input, cues)

@@ -606,8 +606,26 @@ def is_clean_vietnamese_sentence(text: str) -> bool:
     letters = [ch for ch in stripped if ch.isalpha()]
     if not letters:
         return False
+
+    try:
+        from multilingual_noise import VIETNAMESE_COMMON_WORDS, VIETNAMESE_UNIQUE_RE
+
+        words_lower = set(re.findall(r"\w+", stripped.lower()))
+        vi_hits = len(words_lower & VIETNAMESE_COMMON_WORDS)
+        has_unique_vi = bool(VIETNAMESE_UNIQUE_RE.search(stripped))
+    except Exception:
+        vi_hits = 0
+        has_unique_vi = False
+
+    en_hits = len(EN_FUNCTION_WORDS_RE.findall(stripped))
     vi_marks = len(VI_DIACRITIC_RE.findall(stripped))
-    if vi_marks >= 2 and not EN_FUNCTION_WORDS_RE.search(stripped):
+
+    # Nếu thực sự có >= 2 hư từ tiếng Anh (câu pha tiếng Anh thật) thì mới không coi là thuần Việt
+    if en_hits >= 2:
+        return False
+    if has_unique_vi or vi_marks >= 2:
+        return True
+    if vi_marks >= 1 and vi_hits >= 1:
         return True
     return False
 

@@ -822,6 +822,32 @@ class SubtitleApiTddTests(unittest.TestCase):
             for leftover in uploads_dir.glob(f"{vid_id}.*"):
                 leftover.unlink(missing_ok=True)
 
+    def test_vietnamese_song_never_misclassified_as_portuguese_or_hallucinated_langs(self):
+        """[vietnamese-song-accuracy] Lời bài hát tiếng Việt có dấu ã/õ ('Mãi bên nhau', 'Rõ rồi'), từ ngắn ('Yêu em', 'Mẹ ơi') không bị nhận nhầm sang Bồ Đào Nha/Pháp/TBN hay dịch sai nghĩa."""
+        from en_vi_enhancer import is_clean_vietnamese_sentence
+
+        vi_lyrics = [
+            "Mãi bên nhau bạn nhé",
+            "Mãi bên nhau",
+            "Rõ rồi",
+            "Yêu em",
+            "Mẹ ơi",
+            "Chờ anh",
+            "Con tim sao bồi hồi",
+            "Bão giông qua rồi",
+            "Ngõ nhỏ phố nhỏ",
+            "Canh cánh bên lòng",
+        ]
+        for lyric in vi_lyrics:
+            detected = detect_segment_language(lyric, default_lang="vi")
+            self.assertEqual(detected, "vi", f"Nhận nhầm ngôn ngữ câu Việt: {lyric!r} -> {detected}")
+            self.assertFalse(needs_vietnamese_translation(lyric, detected))
+            self.assertTrue(is_clean_vietnamese_sentence(lyric), f"is_clean_vietnamese_sentence sai cho: {lyric!r}")
+
+        self.assertEqual(detect_segment_language("Muito obrigado, meu coração!", default_lang="auto"), "pt")
+        self.assertEqual(detect_segment_language("Hola amigos, muchas gracias!", default_lang="auto"), "es")
+        self.assertEqual(detect_segment_language("Bonjour tout le monde!", default_lang="auto"), "fr")
+
 
 if __name__ == "__main__":
     unittest.main()

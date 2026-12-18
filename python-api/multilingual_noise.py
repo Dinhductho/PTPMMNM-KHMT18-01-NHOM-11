@@ -13,36 +13,54 @@ VIETNAMESE_DIACRITIC_RE = re.compile(
     re.IGNORECASE,
 )
 VIETNAMESE_UNIQUE_RE = re.compile(
-    r"[ăâđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]",
+    r"[ăâđơưẽĩũỹỳỷỵ"
+    r"ạặậẹệịọộợụự"
+    r"ảẳẩẻểỉỏổởủử"
+    r"ắằẳẵặấầẩẫậếềểễệốồổỗộớờởỡợứừửữự]",
     re.IGNORECASE,
 )
 VIETNAMESE_COMMON_WORDS = {
     "xin", "chào", "của", "và", "các", "bạn", "nhóm", "chúng", "tôi", "trong",
     "video", "này", "phụ", "đề", "tiếng", "việt", "không", "được", "với", "một",
     "những", "người", "cho", "khi", "nếu", "thì", "mà", "đã", "đang", "sẽ",
+    "anh", "em", "yêu", "thương", "nhớ", "mãi", "bên", "nhau", "đời", "tình",
+    "lòng", "tim", "buồn", "vui", "đêm", "ngày", "mưa", "nắng", "gió", "mây",
+    "xuân", "tết", "hoa", "lá", "mẹ", "cha", "ba", "con", "nhà", "quê",
+    "hương", "về", "đi", "lại", "nào", "đâu", "sao", "vì", "còn", "cũng",
+    "chỉ", "như", "là", "có", "chẳng", "đừng", "hãy", "ơi", "nhé", "nha",
+    "rồi", "xong", "mất", "quá", "lắm", "thôi", "bao", "giờ", "hôm", "nay",
+    "mai", "sau", "trước", "cùng", "mình", "ta", "ai", "gì", "thế", "vậy",
+    "phải", "muốn", "biết", "thấy", "nghe", "nói", "cười", "khóc", "mơ",
+    "hạnh", "phúc", "bình", "yên", "xa", "gần", "trời", "đất", "biển", "sông",
+    "năm", "tháng", "tuổi", "lời", "hát", "bài", "nhạc", "chiều", "sáng", "tối",
+    "đầu", "cuối", "giữa", "nước", "rõ", "ngõ", "cõi", "bão", "dõi", "nỗi",
 }
 FRENCH_MARKERS_RE = re.compile(
-    r"\b(bonjour|merci|bienvenue|dans|notre|projet|avec|pour|très|français|tous|salut|voici|c'est|les|des|est|vous|nous|suis|elle|mais)\b|[çœæëï]",
+    r"\b(bonjour|merci|bienvenue|notre|projet|avec|pour|très|français|tous|salut|voici|c'est|vous|nous|suis|elle|toujours|demain)\b|[çœæëï]",
     re.IGNORECASE,
 )
 GERMAN_MARKERS_RE = re.compile(
-    r"\b(hallo|guten|morgen|danke|bitte|ich|und|der|die|das|ist|nicht|ein|eine|wie|wir|mit|für|sie)\b|[ßäö]",
+    r"\b(hallo|guten|morgen|danke|bitte|ich|und|der|das|ist|nicht|eine|wie|wir|mit|für|sie|warum|heute)\b|[ßäö]",
     re.IGNORECASE,
 )
 SPANISH_MARKERS_RE = re.compile(
-    r"\b(hola|gracias|buenos|días|como|está|estas|por|para|qué|con|una|los|las|muy|bien|pero|todo|quiero)\b|[¿¡ñ]",
+    r"\b(hola|gracias|buenos|días|como|está|estas|para|qué|una|los|las|muy|bien|pero|todo|quiero|siempre|corazón)\b|[¿¡ñ]",
     re.IGNORECASE,
 )
 PORTUGUESE_MARKERS_RE = re.compile(
-    r"\b(olá|obrigado|obrigada|não|sim|você|muito|tudo|bem|com|para|uma)\b|[ãõ]",
+    r"\b(olá|obrigado|obrigada|não|você|muito|tudo|bem|para|uma|coração|então|paixão|são|mãe)\b",
     re.IGNORECASE,
 )
 ITALIAN_MARKERS_RE = re.compile(
-    r"\b(ciao|grazie|buongiorno|buonasera|sono|come|che|per|molto|bene|questo|questa)\b",
+    r"\b(ciao|grazie|buongiorno|buonasera|sono|come|molto|bene|questo|questa|sempre|amore)\b",
     re.IGNORECASE,
 )
 INDONESIAN_MARKERS_RE = re.compile(
     r"\b(selamat|terima|kasih|apa|kabar|saya|kamu|tidak|bisa|yang|dan|ini|itu|untuk|dengan)\b",
+    re.IGNORECASE,
+)
+VOCALIZATION_ONLY_RE = re.compile(
+    r"^(?:oh+|ooh+|ah+|aah+|eh+|uh+|um+|hmm+|mm+|la+|na+|da+|ha+|bo+|bor+|yeah+|yea+|hey+|yo+|woah+)(?:[\s,!.-]+(?:oh+|ooh+|ah+|aah+|eh+|uh+|um+|hmm+|mm+|la+|na+|da+|ha+|bo+|bor+|yeah+|yea+|hey+|yo+|woah+))*[\s.!?,]*$",
     re.IGNORECASE,
 )
 
@@ -182,26 +200,34 @@ def detect_segment_language(text: str, default_lang: str = "auto") -> str:
     words_lower = set(re.findall(r"\w+", cleaned.lower()))
     vi_word_hits = len(words_lower & VIETNAMESE_COMMON_WORDS)
 
-    # 2. Tiếng Việt có dấu riêng biệt (ă, â, đ, ơ, ư, thanh điệu nặng/hỏi/ngã/sắc/huyền)
+    if VOCALIZATION_ONLY_RE.fullmatch(cleaned):
+        return default_lang if default_lang in ("vi", "en", "ja", "ko", "zh-CN", "fr", "es", "de") else "en"
+
+    # 2. Tiếng Việt có dấu riêng biệt (ă, â, đ, ơ, ư, thanh điệu nặng/hỏi/ngã/sắc/huyền...)
     if VIETNAMESE_UNIQUE_RE.search(cleaned):
         return "vi"
 
     if VIETNAMESE_DIACRITIC_RE.search(cleaned):
-        if FRENCH_MARKERS_RE.search(cleaned) and vi_word_hits == 0:
-            return "fr"
-        if SPANISH_MARKERS_RE.search(cleaned) and vi_word_hits == 0:
-            return "es"
-        if GERMAN_MARKERS_RE.search(cleaned) and vi_word_hits == 0:
-            return "de"
-        if PORTUGUESE_MARKERS_RE.search(cleaned) and vi_word_hits == 0:
+        if vi_word_hits >= 1:
+            return "vi"
+        if PORTUGUESE_MARKERS_RE.search(cleaned):
             return "pt"
+        if FRENCH_MARKERS_RE.search(cleaned):
+            return "fr"
+        if SPANISH_MARKERS_RE.search(cleaned):
+            return "es"
+        if GERMAN_MARKERS_RE.search(cleaned):
+            return "de"
         return "vi"
 
     if vi_word_hits >= 2:
         return "vi"
+    all_words = re.findall(r"[^\W\d_]+", cleaned.lower(), flags=re.UNICODE)
+    if all_words and len(all_words) <= 2 and vi_word_hits >= 1 and not (words_lower & {"video"}):
+        return "vi"
 
-    # 3. Các ngôn ngữ Latin phổ biến khác
-    if PORTUGUESE_MARKERS_RE.search(cleaned) and not FRENCH_MARKERS_RE.search(cleaned):
+    # 3. Các ngôn ngữ Latin phổ biến khác (chỉ bắt khi từ khóa rõ nét, không nhầm từ đơn tiếng Việt)
+    if PORTUGUESE_MARKERS_RE.search(cleaned):
         return "pt"
     if FRENCH_MARKERS_RE.search(cleaned):
         return "fr"
