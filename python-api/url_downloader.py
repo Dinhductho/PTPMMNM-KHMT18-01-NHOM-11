@@ -33,9 +33,56 @@ TIKTOK_HOSTS = {
     "vm.tiktok.com",
     "vt.tiktok.com",
 }
-ALLOWED_VIDEO_EXTENSIONS = ("mp4", "mkv", "avi", "mov", "webm")
+ALLOWED_VIDEO_EXTENSIONS = ("mp4", "mkv", "avi", "mov", "webm", "m4a", "mp3", "wav", "ogg")
 MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
 SAFE_VIDEO_ID_RE = re.compile(r"^[a-zA-Z0-9_]{4,64}$")
+
+_PRIMARY_YTDLP_FORMAT = (
+    "bv*[ext=mp4][height<=720][filesize<180M]+ba[ext=m4a]/"
+    "b[ext=mp4][height<=720][filesize<180M]/"
+    "bv*[height<=720][filesize<180M]+ba/"
+    "bv*[ext=mp4][height<=480]+ba[ext=m4a]/"
+    "b[ext=mp4][height<=480]/b[height<=720]/b[ext=mp4]/"
+    "bv*[height<=360]+ba/ba[ext=m4a]/b"
+)
+_COMPACT_FALLBACK_FORMAT = "b[height<=480][filesize<195M]/bv*[height<=360]+ba/ba[ext=m4a]/b[filesize<195M]"
+
+
+def _find_downloaded_media(uploads_root: Path, chosen_id: str) -> Path | None:
+    has_incomplete_part = any(
+        item.name.lower().endswith((".part", ".ytdl"))
+        for item in uploads_root.glob(f"{chosen_id}.*")
+    )
+    for ext in ALLOWED_VIDEO_EXTENSIONS:
+        probe = (uploads_root / f"{chosen_id}.{ext}").resolve()
+        if probe.is_file() and probe.is_relative_to(uploads_root) and probe.stat().st_size > 0:
+            return probe
+    # Nếu vẫn còn tệp .part/.ytdl (ví dụ stream 4K bị cắt giữa chừng) -> xem như tải/ghép chưa hoàn chỉnh!
+    if has_incomplete_part:
+        return None
+    # Nếu yt-dlp giữ lại tên dạng <id>.f<format>.<ext> khi đã tải xong toàn vẹn không còn .part
+    for item in sorted(uploads_root.glob(f"{chosen_id}.*")):
+        ext_l = item.suffix.lstrip(".").lower()
+        if ext_l in ALLOWED_VIDEO_EXTENSIONS and item.is_file() and item.stat().st_size > 0:
+            target = (uploads_root / f"{chosen_id}.{ext_l}").resolve()
+            if not target.exists():
+                item.replace(target)
+                return target
+            return item.resolve()
+    return None
+
+
+def _cleanup_leftover_fragments(
+    uploads_root: Path, chosen_id: str, keep_path: Path | None = None
+) -> None:
+    resolved_keep = keep_path.resolve() if keep_path is not None else None
+    for item in uploads_root.glob(f"{chosen_id}.*"):
+        try:
+            if resolved_keep is not None and item.resolve() == resolved_keep:
+                continue
+            item.unlink(missing_ok=True)
+        except Exception:
+            pass
 
 
 def validate_video_url(raw_url: str) -> tuple[str, str]:
@@ -129,33 +176,47 @@ def download_video_from_url(
     uploads_root.mkdir(parents=True, exist_ok=True)
     ydl_mod = _require_yt_dlp()
 
-    ydl_opts: dict[str, Any] = {
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "max_filesize": MAX_DOWNLOAD_BYTES,
-        "format": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
-        "merge_output_format": "mp4",
-        "outtmpl": str(uploads_root / f"{chosen_id}.%(ext)s"),
-        "socket_timeout": 30,
-    }
-    if find_ffmpeg_exe is not None:
-        ffmpeg_bin = find_ffmpeg_exe()
-        if ffmpeg_bin:
-            ydl_opts["ffmpeg_location"] = str(Path(ffmpeg_bin).parent)
-
-    with ydl_mod.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(cleaned_url, download=True)
-
+    ffmpeg_loc = (
+        str(Path(find_ffmpeg_exe()).parent)
+        if find_ffmpeg_exe is not None and find_ffmpeg_exe()
+        else None
+    )
+    info: Any = None
     candidate: Path | None = None
-    for ext in ALLOWED_VIDEO_EXTENSIONS:
-        probe = (uploads_root / f"{chosen_id}.{ext}").resolve()
-        if probe.is_file() and probe.is_relative_to(uploads_root):
-            candidate = probe
+
+    for fmt in (_PRIMARY_YTDLP_FORMAT, _COMPACT_FALLBACK_FORMAT):
+        ydl_opts: dict[str, Any] = {
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "max_filesize": MAX_DOWNLOAD_BYTES,
+            "format": fmt,
+            "merge_output_format": "mp4",
+            "outtmpl": str(uploads_root / f"{chosen_id}.%(ext)s"),
+            "socket_timeout": 30,
+        }
+        if ffmpeg_loc:
+            ydl_opts["ffmpeg_location"] = ffmpeg_loc
+
+        try:
+            with ydl_mod.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(cleaned_url, download=True)
+        except Exception:
+            _cleanup_leftover_fragments(uploads_root, chosen_id)
+            if fmt == _COMPACT_FALLBACK_FORMAT:
+                raise
+            continue
+
+        candidate = _find_downloaded_media(uploads_root, chosen_id)
+        if candidate is not None:
             break
+        # Xóa mảnh .part bị kẹt max_filesize (vd stream 4K >200MB) trước khi thử bản 480p/m4a
+        _cleanup_leftover_fragments(uploads_root, chosen_id)
+
+    _cleanup_leftover_fragments(uploads_root, chosen_id, keep_path=candidate)
 
     if candidate is None:
-        raise RuntimeError("Tải video hoàn tất nhưng không tìm thấy tệp định dạng hợp lệ.")
+        raise RuntimeError("Video vượt quá giới hạn 200 MB hoặc nguồn không hỗ trợ tải xuống định dạng hợp lệ.")
 
     if candidate.stat().st_size > MAX_DOWNLOAD_BYTES:
         candidate.unlink(missing_ok=True)

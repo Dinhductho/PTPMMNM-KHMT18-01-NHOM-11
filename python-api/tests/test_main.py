@@ -779,6 +779,49 @@ class SubtitleApiTddTests(unittest.TestCase):
         self.assertTrue(any("client=gtx" in u for u in calls))
         self.assertTrue(any("client=dict-chrome-ex" in u for u in calls))
 
+    def test_download_url_cleans_part_files_and_falls_back_from_oversized_4k_stream(self):
+        """[url_downloader] Nếu stream 4K bị kẹt .mp4.part >200MB thì tự dọn rác .part và fallback bản nhẹ/âm thanh m4a."""
+        from url_downloader import download_video_from_url
+
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        vid_id = "vid_tdd_part_fallback"
+        seen_formats = []
+
+        def fake_extract(url, download=True):
+            if len(seen_formats) == 1:
+                # Giả lập lần 1 chọn stream nặng bị để lại .f140.m4a và .f401.mp4.part (không merge)
+                (uploads_dir / f"{vid_id}.f140.m4a").write_bytes(b"audio-part")
+                (uploads_dir / f"{vid_id}.f401.mp4.part").write_bytes(b"oversized-part")
+                return {"title": "Long 4K Video", "duration": 600}
+            # Lần 2 fallback bản nhẹ hơn và ra được file sạch
+            (uploads_dir / f"{vid_id}.mp4").write_bytes(b"clean-720p-mp4")
+            return {"title": "Long 4K Video", "duration": 600}
+
+        try:
+            with patch("url_downloader.yt_dlp.YoutubeDL") as mock_ydl_cls:
+                def make_ydl(opts):
+                    seen_formats.append(opts.get("format", ""))
+                    cm = MagicMock()
+                    inst = MagicMock()
+                    inst.extract_info.side_effect = fake_extract
+                    cm.__enter__.return_value = inst
+                    return cm
+
+                mock_ydl_cls.side_effect = make_ydl
+                path_out, meta = download_video_from_url(
+                    "https://www.youtube.com/watch?v=dQw4w9WgXcQ", uploads_dir, video_id=vid_id
+                )
+            self.assertEqual(len(seen_formats), 2)
+            self.assertIn("height<=720", seen_formats[0])
+            self.assertEqual(meta["ext"], "mp4")
+            self.assertTrue(path_out.is_file())
+            self.assertFalse((uploads_dir / f"{vid_id}.f401.mp4.part").exists())
+            self.assertFalse((uploads_dir / f"{vid_id}.f140.m4a").exists())
+        finally:
+            for leftover in uploads_dir.glob(f"{vid_id}.*"):
+                leftover.unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()

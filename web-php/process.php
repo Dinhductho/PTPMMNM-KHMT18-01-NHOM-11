@@ -83,8 +83,11 @@ if ($hasUploadedFile) {
     $dlResult = json_decode($dlResponse ?: '', true);
 
     if (!is_array($dlResult) || ($dlResult['status'] ?? '') !== 'success') {
-        http_response_code(400);
-        die("Không thể tải video từ liên kết: " . htmlspecialchars((string) ($dlResult['message'] ?? 'Phản hồi không hợp lệ'), ENT_QUOTES, 'UTF-8'));
+        $errMsg = (string) ($dlResult['message'] ?? 'Không thể tải video từ liên kết.');
+        if (stripos($errMsg, 'Không thể tải video') === false) {
+            $errMsg = "Không thể tải video từ liên kết: " . $errMsg;
+        }
+        render_process_guard_page(400, 'Không thể tải video từ liên kết', $errMsg, 'index.php', 'Thử lại video khác');
     }
 
     $ext = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', (string) ($dlResult['ext'] ?? 'mp4')));
