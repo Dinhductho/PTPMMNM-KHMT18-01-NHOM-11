@@ -15,7 +15,9 @@ from urllib.parse import urlparse
 try:
     import yt_dlp
 except ImportError:
-    yt_dlp = None  # type: ignore[assignment]
+    from types import SimpleNamespace
+
+    yt_dlp = SimpleNamespace(YoutubeDL=None)  # type: ignore[assignment]
 
 try:
     from multilingual_noise import find_ffmpeg_exe
@@ -131,7 +133,7 @@ def format_duration(seconds: int | float | None) -> str:
 
 
 def _require_yt_dlp() -> Any:
-    if yt_dlp is None:
+    if yt_dlp is None or getattr(yt_dlp, "YoutubeDL", None) is None:
         raise RuntimeError(
             "Chưa cài đặt thư viện yt-dlp. Hãy chạy: pip install -r python-api/requirements.txt"
         )

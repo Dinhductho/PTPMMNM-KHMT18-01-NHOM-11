@@ -18,16 +18,7 @@ if (!$perms['authenticated']) {
     echo json_encode([
         'status' => 'error',
         'error_type' => 'auth_required',
-        'message' => 'Vui lòng đăng nhập hoặc đăng ký tài khoản để dùng tìm kiếm link YouTube / TikTok.',
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
-}
-if (!$perms['allow_url_import']) {
-    http_response_code(403);
-    echo json_encode([
-        'status' => 'error',
-        'error_type' => 'upgrade_required',
-        'message' => 'Tìm kiếm & tải video từ YouTube / TikTok chỉ dành cho hạng Plus (79.000 đ/tháng) hoặc Pro (199.000 đ/tháng).',
+        'message' => 'Vui lòng đăng nhập hoặc đăng ký tài khoản để tìm kiếm & tải video từ YouTube / TikTok.',
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }

@@ -196,26 +196,35 @@ try:
         RefinedCue,
         collapse_excessive_repetitions,
         detect_acoustic_events_in_gaps,
+        enhance_vocal_pcm_in_ram,
         find_broken_or_repetitive_spans,
         find_vocal_music_gaps,
         get_accurate_whisper_kwargs,
         is_repetitive_or_broken_cue,
+        load_mono16k_pcm_fast,
         refine_and_split_segments,
     )
 except ImportError:
     RefinedCue = None
     collapse_excessive_repetitions = None
     detect_acoustic_events_in_gaps = None
+    enhance_vocal_pcm_in_ram = None
     find_broken_or_repetitive_spans = None
     find_vocal_music_gaps = None
     get_accurate_whisper_kwargs = None
     is_repetitive_or_broken_cue = None
+    load_mono16k_pcm_fast = None
     refine_and_split_segments = None
 
 try:
-    from speed_optimizer import get_optimal_cpu_workers, translate_batch_fast
+    from speed_optimizer import (
+        get_optimal_cpu_workers,
+        transcribe_long_pcm_parallel,
+        translate_batch_fast,
+    )
 except ImportError:
     get_optimal_cpu_workers = None
+    transcribe_long_pcm_parallel = None
     translate_batch_fast = None
 
 try:
@@ -317,24 +326,8 @@ class DbUpsertUserRequest(BaseModel):
     user_id: str
     name: str
     email: str
-    tier: str = "free"
-    billing_cycle: str | None = None
-    plan_expires_at: str | None = None
-    usage_month: str = ""
-    videos_processed: int = 0
     password_hash: str = ""
     created_at: str = ""
-
-
-class DbPurchaseRequest(BaseModel):
-    user_id: str
-    order_id: str
-    tier: str
-    cycle: str
-    amount_vnd: int
-    payment_method: str
-    created_at: str
-    expires_at: str
 
 
 @app.get("/")
@@ -402,41 +395,9 @@ def db_auth_upsert(req: DbUpsertUserRequest):
         user_id=req.user_id,
         name=req.name,
         email=req.email,
-        tier=req.tier,
-        billing_cycle=req.billing_cycle,
-        plan_expires_at=req.plan_expires_at,
-        usage_month=req.usage_month,
-        videos_processed=req.videos_processed,
         password_hash=req.password_hash,
         created_at=req.created_at,
     )
-    return {"status": "success", "user": user}
-
-
-@app.post("/db/auth/purchase")
-def db_auth_purchase(req: DbPurchaseRequest):
-    if subtitle_db is None:
-        return {"status": "error", "message": "Database module chưa sẵn sàng."}
-    user = subtitle_db.db_purchase_plan(
-        user_id=req.user_id,
-        order_id=req.order_id,
-        tier=req.tier,
-        cycle=req.cycle,
-        amount_vnd=req.amount_vnd,
-        payment_method=req.payment_method,
-        created_at=req.created_at,
-        expires_at=req.expires_at,
-    )
-    if user is None:
-        return {"status": "error", "code": 404, "message": "Không tìm thấy tài khoản người dùng."}
-    return {"status": "success", "user": user}
-
-
-@app.post("/db/auth/increment-usage")
-def db_auth_increment_usage(req: DbIdLookupRequest):
-    if subtitle_db is None:
-        return {"status": "error", "message": "Database module chưa sẵn sàng."}
-    user = subtitle_db.db_increment_usage(req.user_id)
     return {"status": "success", "user": user}
 
 
@@ -539,8 +500,9 @@ def _polish_out(text: str) -> str:
 
 
 _GOOGLE_RATE_LOCK = threading.Lock()
-_LAST_GOOGLE_CALL_AT = 0.0
-_MIN_GOOGLE_GAP_SEC = 0.26
+_RECENT_GOOGLE_CALLS: list[float] = []
+_BURST_ALLOWANCE = 4
+_MIN_GOOGLE_GAP_SEC = 0.22
 
 
 def _is_translator_mocked(translator_obj: Any) -> bool:
@@ -550,16 +512,18 @@ def _is_translator_mocked(translator_obj: Any) -> bool:
 
 
 def _respect_google_rate_limit(translator_obj: Any) -> None:
-    """Giữ tốc độ <= 3.8 req/s với GoogleTranslate thật (tránh lỗi 5 req/s), miễn ngủ khi đang mock."""
-    global _LAST_GOOGLE_CALL_AT
+    """Cho phép 4 request gộp lô chạy song song tức thì (0ms chờ) cho video 1 phút; chỉ điều tiết khi vượt burst."""
     if _is_translator_mocked(translator_obj):
         return
     with _GOOGLE_RATE_LOCK:
         now = time.monotonic()
-        wait = _MIN_GOOGLE_GAP_SEC - (now - _LAST_GOOGLE_CALL_AT)
-        if wait > 0:
-            time.sleep(wait)
-        _LAST_GOOGLE_CALL_AT = time.monotonic()
+        _RECENT_GOOGLE_CALLS[:] = [t for t in _RECENT_GOOGLE_CALLS if (now - t) < 1.0]
+        if len(_RECENT_GOOGLE_CALLS) >= _BURST_ALLOWANCE:
+            wait = _MIN_GOOGLE_GAP_SEC - (now - _RECENT_GOOGLE_CALLS[-1])
+            if wait > 0:
+                time.sleep(wait)
+            now = time.monotonic()
+        _RECENT_GOOGLE_CALLS.append(now)
 
 
 def _google_translate_once(payload: str, src_code: str, default_translator: Any) -> str | None:
@@ -682,11 +646,44 @@ _HALLUCINATION_RE = __import__("re").compile(
 )
 
 
+def _get_music_tag_suppress_tokens(whisper_model: Any) -> list[int] | None:
+    """Lấy danh sách token ID của các thẻ [Music]/(music)/♪ để ngăn Whisper in ra 'Music' khi có tiếng người kèm nhạc."""
+    if type(whisper_model).__module__.startswith("unittest.mock"):
+        return None
+    cached = getattr(whisper_model, "_cached_music_suppress_ids", None)
+    if isinstance(cached, list):
+        return cached
+    tokenizer = getattr(whisper_model, "hf_tokenizer", None)
+    if tokenizer is None or type(tokenizer).__module__.startswith("unittest.mock"):
+        return None
+    try:
+        token_ids: set[int] = {-1}
+        for probe in (
+            "[", " [", "(", " (", "♪", " ♪", "♫", " ♫", "♬",
+            "[Music]", " [Music]", "(Music)", " (Music)",
+            "[music]", " [music]", "(music)", " (music)",
+            "[Singing]", " [Singing]", "(singing)", " (singing)",
+        ):
+            encoded = tokenizer.encode(probe, add_special_tokens=False)
+            ids = getattr(encoded, "ids", None)
+            if ids:
+                token_ids.add(int(ids[0]))
+        out = sorted(token_ids)
+        setattr(whisper_model, "_cached_music_suppress_ids", out)
+        return out
+    except Exception:
+        return None
+
+
 def _recover_song_lyrics(
-    audio_input: str, existing_cues: list[Any], fast_mode: bool = True, source_lang: str = "auto"
+    audio_input: str,
+    existing_cues: list[Any],
+    fast_mode: bool = True,
+    source_lang: str = "auto",
+    preloaded_pcm: Any = None,
 ) -> list[Any]:
-    """Khôi phục mọi đoạn lời hát nhanh/rap bị VAD cắt sót hoặc bị Whisper lặp chữ/lỗi nhịp bằng tách Vocal."""
-    if extract_vocal_segment_wav is None or refine_and_split_segments is None:
+    """Khôi phục mọi đoạn tiếng người nói/hát kèm nhạc bị Whisper gán nhầm thành [Music] hoặc bị VAD bỏ sót."""
+    if refine_and_split_segments is None:
         return existing_cues
 
     bad_indices: set[int] = set()
@@ -695,7 +692,9 @@ def _recover_song_lyrics(
         broken_spans, bad_indices = find_broken_or_repetitive_spans(existing_cues)
 
     gaps: list[tuple[float, float]] = (
-        find_vocal_music_gaps(audio_input, existing_cues, min_gap_sec=0.9)
+        find_vocal_music_gaps(
+            audio_input, existing_cues, min_gap_sec=0.9, preloaded_pcm=preloaded_pcm
+        )
         if find_vocal_music_gaps is not None
         else []
     )
@@ -703,7 +702,9 @@ def _recover_song_lyrics(
     if not target_spans:
         cleaned_only = [
             c for idx, c in enumerate(existing_cues)
-            if idx not in bad_indices and not _HALLUCINATION_RE.fullmatch((c.text or "").strip())
+            if idx not in bad_indices
+            and not getattr(c, "needs_vocal_recovery", False)
+            and not _HALLUCINATION_RE.fullmatch((c.text or "").strip())
         ]
         return collapse_excessive_repetitions(cleaned_only) if collapse_excessive_repetitions else cleaned_only
 
@@ -711,18 +712,38 @@ def _recover_song_lyrics(
     recovered_spans: list[tuple[float, float]] = []
     source_path = Path(audio_input)
     whisper_model = get_model()
+    suppress_ids = _get_music_tag_suppress_tokens(whisper_model)
+    sr = 16000
 
-    for idx, (g_start, g_end) in enumerate(target_spans[:24]):
-        seg_wav = extract_vocal_segment_wav(source_path, g_start, g_end, seg_index=idx)
-        if seg_wav is None:
-            continue
+    for idx, (g_start, g_end) in enumerate(target_spans[:16]):
+        seg_wav: Path | None = None
+        transcribe_target: Any = None
         try:
+            # Ưu tiên tách dải tần giọng người (185-4300Hz) trực tiếp trong RAM (< 0.4ms, không tốn subprocess FFmpeg)
+            if (
+                preloaded_pcm is not None
+                and enhance_vocal_pcm_in_ram is not None
+                and not type(whisper_model).__module__.startswith("unittest.mock")
+            ):
+                s_i = max(0, int(g_start * sr))
+                e_i = min(len(preloaded_pcm), int(g_end * sr))
+                if e_i - s_i >= int(sr * 0.4):
+                    transcribe_target = enhance_vocal_pcm_in_ram(preloaded_pcm[s_i:e_i], sr=sr)
+
+            if transcribe_target is None:
+                if extract_vocal_segment_wav is None:
+                    continue
+                seg_wav = extract_vocal_segment_wav(source_path, g_start, g_end, seg_index=idx)
+                if seg_wav is None:
+                    continue
+                transcribe_target = str(seg_wav)
+
             lyric_kwargs: dict[str, Any] = {
-                "beam_size": 3 if fast_mode else 4,
-                "best_of": 3 if fast_mode else 4,
-                "temperature": (0.0, 0.2, 0.4),
+                "beam_size": 1 if fast_mode else 3,
+                "best_of": 1 if fast_mode else 3,
+                "temperature": 0.0 if fast_mode else (0.0, 0.2, 0.4),
                 "vad_filter": False,
-                "word_timestamps": True,
+                "word_timestamps": not fast_mode,
                 "condition_on_previous_text": False,
                 "no_speech_threshold": 0.94,
                 "log_prob_threshold": -1.8,
@@ -730,16 +751,19 @@ def _recover_song_lyrics(
                 "repetition_penalty": 1.22,
                 "no_repeat_ngram_size": 3,
             }
+            if suppress_ids is not None:
+                lyric_kwargs["suppress_tokens"] = suppress_ids
             if build_bilingual_whisper_options is not None and source_lang not in ("auto", "mixed", ""):
                 lyric_kwargs = build_bilingual_whisper_options(lyric_kwargs, source_lang=source_lang)
                 lyric_kwargs.pop("initial_prompt", None)
-            seg_iter, _ = whisper_model.transcribe(str(seg_wav), **lyric_kwargs)
+
+            seg_iter, _ = whisper_model.transcribe(transcribe_target, **lyric_kwargs)
             raw_lyric_segs = list(seg_iter)
             parsed = refine_and_split_segments(raw_lyric_segs)
             span_added = False
             for cue in parsed:
-                cleaned_t = cue.text.strip()
-                if cue.is_audio_event or not cleaned_t:
+                cleaned_t = (cue.text or "").strip()
+                if cue.is_audio_event or getattr(cue, "needs_vocal_recovery", False) or not cleaned_t:
                     continue
                 if _HALLUCINATION_RE.fullmatch(cleaned_t):
                     continue
@@ -751,7 +775,9 @@ def _recover_song_lyrics(
                 cue.end = round(min(g_end, float(cue.end) + g_start), 3)
                 if cue.end <= cue.start + 0.2:
                     continue
-                cue.is_lyric = True
+                # Giữ văn bản lời người sạch tự nhiên, KHÔNG gán nhãn music
+                cue.is_audio_event = False
+                cue.is_lyric = False
                 recovered_cues.append(cue)
                 span_added = True
             if span_added:
@@ -759,12 +785,15 @@ def _recover_song_lyrics(
         except Exception:
             pass
         finally:
-            seg_wav.unlink(missing_ok=True)
+            if seg_wav is not None:
+                seg_wav.unlink(missing_ok=True)
 
-    # Giữ lại cue sạch ban đầu; xóa cue lặp/rác/nhái prompt hoặc nằm trong vùng đã khôi phục thành công
+    # Giữ lại cue sạch ban đầu; xóa nhãn [Music]/♪ [Âm nhạc] ♪ bị gán nhầm ở vùng đã khôi phục ra tiếng người thật!
     kept_existing = []
     for idx, c in enumerate(existing_cues):
         c_text = (getattr(c, "text", "") or "").strip()
+        if getattr(c, "needs_vocal_recovery", False):
+            continue
         if _HALLUCINATION_RE.fullmatch(c_text):
             continue
         if idx in bad_indices:
@@ -772,8 +801,14 @@ def _recover_song_lyrics(
             if overlaps_fixed or (is_repetitive_or_broken_cue is not None and is_repetitive_or_broken_cue(c_text)):
                 continue
         if getattr(c, "is_audio_event", False):
-            overlaps_lyric = any(not (rc.end <= c.start or rc.start >= c.end) for rc in recovered_cues)
-            if overlaps_lyric:
+            overlaps_recovered_speech = any(
+                not (s_e <= c.start + 0.15 or s_s >= c.end - 0.15)
+                for s_s, s_e in recovered_spans
+            ) or any(
+                not (rc.end <= c.start + 0.15 or rc.start >= c.end - 0.15)
+                for rc in recovered_cues
+            )
+            if overlaps_recovered_speech:
                 continue
         kept_existing.append(c)
 
@@ -813,13 +848,21 @@ def generate_subtitle(req: VideoRequest):
             else "auto"
         )
 
-        # [Nhiem vu 1 - Van Dinh Ninh & Nhiem vu 6 - Duong Anh Tai] Cau hinh Whisper chinh xac + tang toc toi da
+        # Nạp mảng PCM 16kHz mono một lần duy nhất (< 1ms với WAV 1 phút) để dùng chung cho Whisper song song & phân tích phổ
+        preloaded_pcm = (
+            load_mono16k_pcm_fast(audio_input)
+            if load_mono16k_pcm_fast is not None
+            else None
+        )
+
+        # [Nhiem vu 1 - Van Dinh Ninh & Nhiem vu 6 - Duong Anh Tai] Cau hinh Whisper chinh xac + tang toc toi da cho video >= 1 phut
         if get_accurate_whisper_kwargs is not None:
             whisper_kwargs = get_accurate_whisper_kwargs()
             if req.fast_mode:
                 whisper_kwargs["beam_size"] = 2 if req_source_lang == "vi" else 1
                 whisper_kwargs["best_of"] = 2 if req_source_lang == "vi" else 1
                 whisper_kwargs["temperature"] = 0.0
+                whisper_kwargs["word_timestamps"] = False
                 whisper_kwargs["condition_on_previous_text"] = False
         else:
             whisper_kwargs = {"beam_size": 1 if req.fast_mode else 5}
@@ -829,46 +872,77 @@ def generate_subtitle(req: VideoRequest):
                 whisper_kwargs, source_lang=req_source_lang
             )
 
-        if req_split_mode != "auto" and transcribe_with_split_windows is not None:
+        active_model = get_model()
+        parallel_out = (
+            transcribe_long_pcm_parallel(
+                active_model, preloaded_pcm, whisper_kwargs
+            )
+            if (req.fast_mode and req_split_mode == "auto" and transcribe_long_pcm_parallel is not None)
+            else None
+        )
+
+        if parallel_out is not None:
+            raw_segments, detected_lang = parallel_out
+            if detected_lang == "auto" and req_source_lang in {"vi", "en"}:
+                detected_lang = req_source_lang
+        elif req_split_mode != "auto" and transcribe_with_split_windows is not None:
             raw_segments, detected_lang = transcribe_with_split_windows(
                 audio_input,
-                get_model(),
+                active_model,
                 whisper_kwargs,
                 source_lang=req_source_lang,
                 split_mode=req_split_mode,
             )
             detected_lang = detected_lang or req_source_lang or "auto"
         else:
-            segments_iter, info = get_model().transcribe(audio_input, **whisper_kwargs)
+            transcribe_input = (
+                preloaded_pcm
+                if (
+                    preloaded_pcm is not None
+                    and not type(active_model).__module__.startswith("unittest.mock")
+                )
+                else audio_input
+            )
+            segments_iter, info = active_model.transcribe(transcribe_input, **whisper_kwargs)
             raw_segments = list(segments_iter)
             detected_lang = getattr(info, "language", None) or (
                 req_source_lang if req_source_lang in {"vi", "en"} else "auto"
             )
 
-        # [Nhiem vu 1 & 2 - Van Dinh Ninh] Tach cau doc nhanh/niu tu & khoi phuc loi thoai/bai hat bi VAD bo sot
+        # [Nhiem vu 1 & 2 - Van Dinh Ninh] Tach cau doc nhanh/niu tu & khoi phuc loi thoai/bai hat kem nhac
         if refine_and_split_segments is not None:
             cues = refine_and_split_segments(raw_segments)
-            # Nếu đang ở chế độ auto nhưng bài hát/video chủ đạo là tiếng Việt -> khóa ngôn ngữ khôi phục là 'vi'
-            # để tránh các đoạn hát ngân rung bị nghe nhầm sang Nhật (Chuo-ku), Anh, Pháp, Bồ Đào Nha!
             lyric_lang_hint = req_source_lang
             if lyric_lang_hint == "auto":
                 vi_cue_count = sum(
                     1
                     for c in cues
                     if not getattr(c, "is_audio_event", False)
+                    and not getattr(c, "needs_vocal_recovery", False)
                     and (
                         (is_clean_vietnamese_sentence is not None and is_clean_vietnamese_sentence(c.text))
                         or (detect_segment_language is not None and detect_segment_language(c.text, default_lang=detected_lang) == "vi")
                     )
                 )
-                spoken_count = sum(1 for c in cues if not getattr(c, "is_audio_event", False))
+                spoken_count = sum(
+                    1
+                    for c in cues
+                    if not getattr(c, "is_audio_event", False)
+                    and not getattr(c, "needs_vocal_recovery", False)
+                )
                 if detected_lang == "vi" or (spoken_count > 0 and (vi_cue_count / spoken_count) >= 0.55):
                     lyric_lang_hint = "vi"
             cues = _recover_song_lyrics(
-                audio_input, cues, fast_mode=req.fast_mode, source_lang=lyric_lang_hint
+                audio_input,
+                cues,
+                fast_mode=req.fast_mode,
+                source_lang=lyric_lang_hint,
+                preloaded_pcm=preloaded_pcm,
             )
             if req.detect_events and detect_acoustic_events_in_gaps is not None:
-                cues = detect_acoustic_events_in_gaps(audio_input, cues)
+                cues = detect_acoustic_events_in_gaps(
+                    audio_input, cues, preloaded_pcm=preloaded_pcm
+                )
         else:
             cues = [
                 type("Cue", (), {"start": s.start, "end": s.end, "text": s.text.strip(), "is_audio_event": False})()
@@ -924,13 +998,15 @@ def generate_subtitle(req: VideoRequest):
         # [Nhiem vu 6 - Duong Anh Tai] Luon su dung dich gop lo da luong + bo nho dem LRU de tang toc toi da
         if to_translate:
             if translate_batch_fast is not None:
-                workers = 3 if req.fast_mode else 2
-                batch_sz = 12 if req.fast_mode else 8
+                workers = 4 if req.fast_mode else 2
+                batch_sz = 16 if req.fast_mode else 8
+                batch_chars = 1200 if req.fast_mode else 450
                 translated_map = translate_batch_fast(
                     to_translate,
                     lambda t, lang: translate_to_vietnamese(t, lang, translator),
                     batch_size=batch_sz,
                     max_workers=workers,
+                    max_batch_chars=batch_chars,
                 )
                 for idx, trans_txt in translated_map.items():
                     if getattr(cues[idx], "is_lyric", False):

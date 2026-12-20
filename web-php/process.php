@@ -33,9 +33,9 @@ $uploadedSize = $hasUploadedFile ? (int) ($_FILES['video']['size'] ?? 0) : 0;
 
 $gate = auth_can_process_request($user, $uploadedSize, !$hasUploadedFile && $videoUrl !== '');
 if (!$gate['ok']) {
-    $ctaHref = ($gate['error_type'] ?? '') === 'auth_required' ? 'index.php?auth=login' : 'index.php#pricing';
-    $ctaLabel = ($gate['error_type'] ?? '') === 'auth_required' ? 'Đăng nhập / Đăng ký ngay' : 'Xem bảng giá Plus & Pro (VNĐ)';
-    render_process_guard_page((int) $gate['code'], 'Giới hạn quyền sử dụng gói dịch vụ', (string) $gate['message'], $ctaHref, $ctaLabel);
+    $ctaHref = ($gate['error_type'] ?? '') === 'auth_required' ? 'index.php?auth=login' : 'index.php';
+    $ctaLabel = ($gate['error_type'] ?? '') === 'auth_required' ? 'Đăng nhập / Đăng ký ngay' : 'Chọn tệp khác';
+    render_process_guard_page((int) $gate['code'], 'Yêu cầu xác thực tài khoản', (string) $gate['message'], $ctaHref, $ctaLabel);
 }
 $perms = $gate['permissions'];
 
@@ -105,11 +105,11 @@ if ($hasUploadedFile) {
     if ($downloadedSize > (int) $perms['max_file_bytes']) {
         @unlink($videoFullPath);
         render_process_guard_page(
-            403,
-            'Vượt giới hạn dung lượng của gói ' . strtoupper((string) $perms['tier']),
-            sprintf('Video tải từ liên kết có dung lượng vượt mức tối đa %d MB của hạng %s.', (int) $perms['max_file_mb'], strtoupper((string) $perms['tier'])),
-            'index.php#pricing',
-            'Nâng cấp lên Pro (200 MB)'
+            413,
+            'Vượt giới hạn dung lượng hệ thống',
+            sprintf('Video tải từ liên kết có dung lượng vượt mức tối đa %d MB.', (int) $perms['max_file_mb']),
+            'index.php',
+            'Thử lại liên kết khác'
         );
     }
 } else {
@@ -117,8 +117,6 @@ if ($hasUploadedFile) {
     die("Vui lòng chọn tệp video hoặc nhập liên kết YouTube/TikTok.");
 }
 
-// Hạng Free chỉ sử dụng nhận diện & dịch cơ bản; chỉ Plus & Pro mới được bật bộ tăng tốc & AI nâng cao.
-$allowAdvancedAi = (bool) ($perms['allow_advanced_ai'] ?? false);
 $rawSourceLang = strtolower(trim((string) ($_POST['source_lang'] ?? 'auto')));
 $allowedSourceLangs = ['auto', 'mixed', 'en', 'vi', 'ja', 'ko', 'zh-cn', 'fr', 'de', 'es', 'ru', 'th', 'pt', 'it', 'id', 'ar', 'hi'];
 $sourceLang = in_array($rawSourceLang, $allowedSourceLangs, true) ? $rawSourceLang : 'auto';
@@ -127,9 +125,9 @@ $splitMode = in_array($rawSplitMode, ['auto', 'silence', 'fixed', 'vocal'], true
 
 $payload = json_encode([
     'video_path' => $videoFullPath,
-    'denoise' => $allowAdvancedAi && isset($_POST['denoise']),
-    'detect_events' => $allowAdvancedAi && isset($_POST['detect_events']),
-    'fast_mode' => $allowAdvancedAi && isset($_POST['fast_mode']),
+    'denoise' => isset($_POST['denoise']),
+    'detect_events' => isset($_POST['detect_events']),
+    'fast_mode' => isset($_POST['fast_mode']),
     'source_lang' => $sourceLang,
     'split_mode' => $splitMode,
 ], JSON_UNESCAPED_SLASHES);
@@ -192,10 +190,6 @@ if (file_put_contents($uploadDir . $baseName . '.vtt', $vttContent) === false) {
 }
 $txtContent = $txtBlocks ? (implode("\n\n", $txtBlocks) . "\n") : '';
 @file_put_contents($uploadDir . $baseName . '.txt', $txtContent);
-
-if (is_array($user) && isset($user['id'])) {
-    auth_increment_usage((string) $user['id']);
-}
 
 $langsParam = rawurlencode((string) ($result['detected_languages'] ?? $result['language'] ?? 'auto'));
 $elapsedParam = rawurlencode((string) ($result['elapsed_sec'] ?? ''));

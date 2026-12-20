@@ -50,33 +50,14 @@ CREATE INDEX IF NOT EXISTS idx_videos_created_at ON videos(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_cues_video_code ON subtitle_cues(video_code, cue_index);
 CREATE INDEX IF NOT EXISTS idx_history_video_code ON export_history(video_code, created_at DESC);
 
--- 4. Bang tai khoan nguoi dung & phan quyen goi (Free / Plus / Pro)
+-- 4. Bang tai khoan nguoi dung co ban (Dang nhap / Dang ky)
 CREATE TABLE IF NOT EXISTS users (
     user_id VARCHAR(64) PRIMARY KEY,
     name VARCHAR(120) NOT NULL,
     email VARCHAR(190) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    tier VARCHAR(16) NOT NULL DEFAULT 'free',
-    billing_cycle VARCHAR(16) NULL,
-    plan_expires_at VARCHAR(64) NULL,
-    usage_month VARCHAR(16) NOT NULL DEFAULT '',
-    videos_processed INTEGER NOT NULL DEFAULT 0,
     created_at VARCHAR(64) NOT NULL,
     updated_at VARCHAR(64) NOT NULL
 );
 
--- 5. Bang lich su mua goi theo thang / nam bang tien Viet Nam (VND)
-CREATE TABLE IF NOT EXISTS billing_orders (
-    order_id VARCHAR(64) PRIMARY KEY,
-    user_id VARCHAR(64) NOT NULL,
-    tier VARCHAR(16) NOT NULL,
-    cycle VARCHAR(16) NOT NULL,
-    amount_vnd INTEGER NOT NULL DEFAULT 0,
-    payment_method VARCHAR(32) NOT NULL DEFAULT 'vietqr',
-    created_at VARCHAR(64) NOT NULL,
-    expires_at VARCHAR(64) NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
-);
-
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
-CREATE INDEX IF NOT EXISTS idx_orders_user_id ON billing_orders(user_id, created_at DESC);

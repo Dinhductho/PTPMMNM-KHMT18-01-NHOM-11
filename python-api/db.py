@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
-import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -60,33 +60,20 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(120) NOT NULL,
     email VARCHAR(190) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    tier VARCHAR(16) NOT NULL DEFAULT 'free',
-    billing_cycle VARCHAR(16) NULL,
-    plan_expires_at VARCHAR(64) NULL,
-    usage_month VARCHAR(16) NOT NULL DEFAULT '',
-    videos_processed INTEGER NOT NULL DEFAULT 0,
     created_at VARCHAR(64) NOT NULL,
     updated_at VARCHAR(64) NOT NULL
 );
-CREATE TABLE IF NOT EXISTS billing_orders (
-    order_id VARCHAR(64) PRIMARY KEY,
-    user_id VARCHAR(64) NOT NULL,
-    tier VARCHAR(16) NOT NULL,
-    cycle VARCHAR(16) NOT NULL,
-    amount_vnd INTEGER NOT NULL DEFAULT 0,
-    payment_method VARCHAR(32) NOT NULL DEFAULT 'vietqr',
-    created_at VARCHAR(64) NOT NULL,
-    expires_at VARCHAR(64) NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
-);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
-CREATE INDEX IF NOT EXISTS idx_orders_user_id ON billing_orders(user_id, created_at DESC);
 """
+
+_PURE_MUSIC_NOTES_RE = re.compile(r"^[♪♫♬\s.,!?-]+$")
 
 
 def classify_cue_event_type(text: str) -> str:
-    lowered = text.lower()
-    if "♪" in text or "[âm nhạc" in lowered:
+    """Chỉ gán nhãn 'music' cho sự kiện âm nhạc không lời (♪ [Âm nhạc] ♪); KHÔNG gán nhầm câu thoại/hát của người là music."""
+    stripped = (text or "").strip()
+    lowered = stripped.lower()
+    if "[âm nhạc" in lowered or (stripped and _PURE_MUSIC_NOTES_RE.fullmatch(stripped)):
         return "music"
     if "[tiếng động vật" in lowered:
         return "animal"
@@ -111,6 +98,38 @@ def get_connection(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _migrate_legacy_billing_schema(conn: sqlite3.Connection) -> None:
+    """Loại bỏ bảng billing_orders và các cột gói thành viên cũ trong bảng users nhưng vẫn giữ nguyên tài khoản đã đăng ký."""
+    conn.execute("DROP TABLE IF EXISTS billing_orders;")
+    cols = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(users);").fetchall()
+    }
+    legacy_cols = {"tier", "billing_cycle", "plan_expires_at", "usage_month", "videos_processed"}
+    if cols and (cols & legacy_cols):
+        conn.execute(
+            """
+            CREATE TABLE users_clean (
+                user_id VARCHAR(64) PRIMARY KEY,
+                name VARCHAR(120) NOT NULL,
+                email VARCHAR(190) NOT NULL UNIQUE,
+                password_hash VARCHAR(255) NOT NULL,
+                created_at VARCHAR(64) NOT NULL,
+                updated_at VARCHAR(64) NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO users_clean (user_id, name, email, password_hash, created_at, updated_at)
+            SELECT user_id, name, email, password_hash, created_at, updated_at FROM users;
+            """
+        )
+        conn.execute("DROP TABLE users;")
+        conn.execute("ALTER TABLE users_clean RENAME TO users;")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);")
+
+
 def init_db(db_path: Path | None = None) -> Path:
     target = db_path or DEFAULT_DB_PATH
     schema_sql = (
@@ -120,6 +139,7 @@ def init_db(db_path: Path | None = None) -> Path:
     )
     with get_connection(target) as conn:
         conn.executescript(schema_sql)
+        _migrate_legacy_billing_schema(conn)
     return target
 
 
@@ -385,92 +405,12 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def _current_month_str() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m")
-
-
-def _normalize_user_row(
-    conn: sqlite3.Connection, row: sqlite3.Row, include_hash: bool = False
-) -> dict[str, Any]:
+def _format_user_row(row: sqlite3.Row, include_hash: bool = False) -> dict[str, Any]:
     data = dict(row)
-    month_now = _current_month_str()
-    tier = str(data.get("tier") or "free")
-    billing_cycle = data.get("billing_cycle")
-    plan_expires_at = data.get("plan_expires_at")
-    usage_month = str(data.get("usage_month") or "")
-    videos_processed = int(data.get("videos_processed") or 0)
-    needs_update = False
-
-    if usage_month != month_now:
-        usage_month = month_now
-        videos_processed = 0
-        needs_update = True
-
-    if tier not in ("free", "plus", "pro"):
-        tier = "free"
-        billing_cycle = None
-        plan_expires_at = None
-        needs_update = True
-    elif tier != "free":
-        expired = True
-        if plan_expires_at:
-            try:
-                exp_dt = datetime.fromisoformat(str(plan_expires_at).replace("Z", "+00:00"))
-                if exp_dt.tzinfo is None:
-                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
-                if exp_dt > datetime.now(timezone.utc):
-                    expired = False
-            except ValueError:
-                expired = True
-        if expired:
-            tier = "free"
-            billing_cycle = None
-            plan_expires_at = None
-            needs_update = True
-
-    if needs_update:
-        now_iso = _now_iso()
-        conn.execute(
-            """
-            UPDATE users
-            SET tier = ?, billing_cycle = ?, plan_expires_at = ?,
-                usage_month = ?, videos_processed = ?, updated_at = ?
-            WHERE user_id = ?
-            """,
-            (
-                tier,
-                billing_cycle,
-                plan_expires_at,
-                usage_month,
-                videos_processed,
-                now_iso,
-                data["user_id"],
-            ),
-        )
-
-    orders = conn.execute(
-        """
-        SELECT order_id, tier, cycle, amount_vnd, payment_method, created_at, expires_at
-        FROM billing_orders
-        WHERE user_id = ?
-        ORDER BY created_at DESC
-        LIMIT 5
-        """,
-        (data["user_id"],),
-    ).fetchall()
-
     out: dict[str, Any] = {
         "id": data["user_id"],
         "name": data["name"],
         "email": data["email"],
-        "tier": tier,
-        "billing_cycle": billing_cycle,
-        "plan_expires_at": plan_expires_at,
-        "monthly_usage": {
-            "month": usage_month,
-            "videos_processed": videos_processed,
-        },
-        "orders": [dict(o) for o in orders],
         "created_at": data.get("created_at", ""),
     }
     if include_hash:
@@ -486,11 +426,10 @@ def db_register_user(
     password_hash: str,
     db_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Tao tai khoan moi trong SQLite Database voi hang mac dinh Free."""
+    """Tao tai khoan nguoi dung co ban trong SQLite Database."""
     init_db(db_path)
     clean_email = email.strip().lower()
     now_iso = _now_iso()
-    month_now = _current_month_str()
     with get_connection(db_path) as conn:
         existing = conn.execute(
             "SELECT user_id FROM users WHERE LOWER(email) = ?", (clean_email,)
@@ -499,19 +438,16 @@ def db_register_user(
             raise ValueError("DUPLICATE_EMAIL")
         conn.execute(
             """
-            INSERT INTO users (
-                user_id, name, email, password_hash, tier, billing_cycle,
-                plan_expires_at, usage_month, videos_processed, created_at, updated_at
-            )
-            VALUES (?, ?, ?, ?, 'free', NULL, NULL, ?, 0, ?, ?)
+            INSERT INTO users (user_id, name, email, password_hash, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (user_id, name.strip(), clean_email, password_hash, month_now, now_iso, now_iso),
+            (user_id, name.strip(), clean_email, password_hash, now_iso, now_iso),
         )
         row = conn.execute(
             "SELECT * FROM users WHERE user_id = ?", (user_id,)
         ).fetchone()
         assert row is not None
-        return _normalize_user_row(conn, row, include_hash=False)
+        return _format_user_row(row, include_hash=False)
 
 
 def db_get_user_by_email(
@@ -525,7 +461,7 @@ def db_get_user_by_email(
         ).fetchone()
         if row is None:
             return None
-        return _normalize_user_row(conn, row, include_hash=include_hash)
+        return _format_user_row(row, include_hash=include_hash)
 
 
 def db_get_user_by_id(
@@ -538,7 +474,7 @@ def db_get_user_by_id(
         ).fetchone()
         if row is None:
             return None
-        return _normalize_user_row(conn, row, include_hash=False)
+        return _format_user_row(row, include_hash=False)
 
 
 def db_upsert_user(
@@ -546,20 +482,14 @@ def db_upsert_user(
     user_id: str,
     name: str,
     email: str,
-    tier: str = "free",
-    billing_cycle: str | None = None,
-    plan_expires_at: str | None = None,
-    usage_month: str = "",
-    videos_processed: int = 0,
     password_hash: str = "",
     created_at: str = "",
     db_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Dong bo hoac khoi phuc ban ghi tai khoan vao SQLite (huu ich khi cold-start/back app)."""
+    """Dong bo hoac khoi phuc ban ghi tai khoan co ban vao SQLite (huu ich khi cold-start)."""
     init_db(db_path)
     now_iso = _now_iso()
     clean_email = email.strip().lower()
-    u_month = usage_month or _current_month_str()
     c_at = created_at or now_iso
     with get_connection(db_path) as conn:
         existing = conn.execute(
@@ -569,25 +499,10 @@ def db_upsert_user(
         if existing is None:
             conn.execute(
                 """
-                INSERT INTO users (
-                    user_id, name, email, password_hash, tier, billing_cycle,
-                    plan_expires_at, usage_month, videos_processed, created_at, updated_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO users (user_id, name, email, password_hash, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (
-                    user_id,
-                    name.strip(),
-                    clean_email,
-                    password_hash,
-                    tier,
-                    billing_cycle,
-                    plan_expires_at,
-                    u_month,
-                    int(videos_processed),
-                    c_at,
-                    now_iso,
-                ),
+                (user_id, name.strip(), clean_email, password_hash, c_at, now_iso),
             )
             target_id = user_id
         else:
@@ -595,94 +510,13 @@ def db_upsert_user(
             conn.execute(
                 """
                 UPDATE users
-                SET name = ?, tier = ?, billing_cycle = ?, plan_expires_at = ?,
-                    usage_month = ?, videos_processed = ?, updated_at = ?
+                SET name = ?, updated_at = ?
                 WHERE user_id = ?
                 """,
-                (
-                    name.strip() or existing["name"],
-                    tier,
-                    billing_cycle,
-                    plan_expires_at,
-                    u_month,
-                    max(int(existing["videos_processed"] or 0), int(videos_processed)),
-                    now_iso,
-                    target_id,
-                ),
+                (name.strip() or existing["name"], now_iso, target_id),
             )
         row = conn.execute(
             "SELECT * FROM users WHERE user_id = ?", (target_id,)
         ).fetchone()
         assert row is not None
-        return _normalize_user_row(conn, row, include_hash=False)
-
-
-def db_purchase_plan(
-    *,
-    user_id: str,
-    order_id: str,
-    tier: str,
-    cycle: str,
-    amount_vnd: int,
-    payment_method: str,
-    created_at: str,
-    expires_at: str,
-    db_path: Path | None = None,
-) -> dict[str, Any] | None:
-    """Cap nhat hang Plus/Pro va ghi nhan giao dich VND vao bang billing_orders."""
-    init_db(db_path)
-    with get_connection(db_path) as conn:
-        row = conn.execute(
-            "SELECT * FROM users WHERE user_id = ?", (user_id,)
-        ).fetchone()
-        if row is None:
-            return None
-        _normalize_user_row(conn, row, include_hash=False)
-        conn.execute(
-            """
-            UPDATE users
-            SET tier = ?, billing_cycle = ?, plan_expires_at = ?, updated_at = ?
-            WHERE user_id = ?
-            """,
-            (tier, cycle, expires_at, created_at, user_id),
-        )
-        conn.execute(
-            """
-            INSERT INTO billing_orders (
-                order_id, user_id, tier, cycle, amount_vnd, payment_method, created_at, expires_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (order_id, user_id, tier, cycle, int(amount_vnd), payment_method, created_at, expires_at),
-        )
-        updated = conn.execute(
-            "SELECT * FROM users WHERE user_id = ?", (user_id,)
-        ).fetchone()
-        assert updated is not None
-        return _normalize_user_row(conn, updated, include_hash=False)
-
-
-def db_increment_usage(user_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
-    init_db(db_path)
-    now_iso = _now_iso()
-    with get_connection(db_path) as conn:
-        row = conn.execute(
-            "SELECT * FROM users WHERE user_id = ?", (user_id,)
-        ).fetchone()
-        if row is None:
-            return None
-        normalized = _normalize_user_row(conn, row, include_hash=False)
-        next_count = int(normalized["monthly_usage"]["videos_processed"]) + 1
-        conn.execute(
-            """
-            UPDATE users
-            SET videos_processed = ?, updated_at = ?
-            WHERE user_id = ?
-            """,
-            (next_count, now_iso, user_id),
-        )
-        updated = conn.execute(
-            "SELECT * FROM users WHERE user_id = ?", (user_id,)
-        ).fetchone()
-        assert updated is not None
-        return _normalize_user_row(conn, updated, include_hash=False)
+        return _format_user_row(row, include_hash=False)

@@ -44,6 +44,15 @@ erDiagram
         varchar notes "Ghi chú"
         datetime created_at
     }
+
+    USERS {
+        varchar user_id PK "Mã tài khoản usr_xxx"
+        varchar name "Tên hiển thị"
+        varchar email UK "Email đăng nhập"
+        varchar password_hash "Băm mật khẩu Bcrypt"
+        varchar created_at
+        varchar updated_at
+    }
 ```
 
 ## 2. Luồng Đồng bộ Dữ liệu Giữa Tệp Phụ đề và Database

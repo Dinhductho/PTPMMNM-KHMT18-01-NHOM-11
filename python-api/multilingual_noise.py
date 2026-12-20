@@ -106,10 +106,13 @@ def extract_fast_audio_wav(video_path: Path, denoise: bool = False, fast_mode: b
         "-i",
         str(video_path),
         "-vn",
+        "-sn",
+        "-dn",
     ]
     if denoise:
+        # Ở fast_mode: dùng bộ lọc thông dải 1 lượt siêu nhẹ (bỏ dynaudnorm đệm 31 khung hình gây chậm trên video >= 1 phút)
         filter_chain = (
-            "highpass=f=120,lowpass=f=7400,equalizer=f=2400:t=q:w=1.2:g=3,dynaudnorm=p=0.90"
+            "highpass=f=110,lowpass=f=7500"
             if fast_mode
             else "highpass=f=140,lowpass=f=7200,equalizer=f=2400:t=q:w=1.2:g=4,afftdn=nf=-20,dynaudnorm=p=0.92"
         )

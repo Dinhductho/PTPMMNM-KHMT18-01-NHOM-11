@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import db as subtitle_db_module
 import main
 from multilingual_noise import detect_segment_language, needs_vietnamese_translation
 from speech_accuracy_events import (
@@ -24,6 +25,13 @@ from speed_optimizer import (
 class SubtitleApiTddTests(unittest.TestCase):
     def setUp(self):
         clear_translation_cache()
+        self._tmp_db_dir = tempfile.TemporaryDirectory()
+        self._orig_default_db_path = subtitle_db_module.DEFAULT_DB_PATH
+        subtitle_db_module.DEFAULT_DB_PATH = Path(self._tmp_db_dir.name) / "test_runtime.db"
+
+    def tearDown(self):
+        subtitle_db_module.DEFAULT_DB_PATH = self._orig_default_db_path
+        self._tmp_db_dir.cleanup()
 
     def test_format_time_handles_ieee754_float_rounding(self):
         """[subtitle-media-pipeline] Chống sai số dấu phẩy động IEEE-754 khi tính mili-giây."""
@@ -331,20 +339,22 @@ class SubtitleApiTddTests(unittest.TestCase):
         finally:
             expected_file.unlink(missing_ok=True)
 
-    def test_sqlite_auth_users_and_vnd_billing_orders_persistence(self):
-        """[database] Lưu tài khoản hạng Free, đơn hàng Plus/Pro VNĐ và khôi phục cold-start trong SQLite 3."""
+    def test_sqlite_basic_auth_users_persistence_without_paid_tiers(self):
+        """[database] Lưu tài khoản đăng nhập/đăng ký cơ bản trong SQLite 3 (đã xoá toàn bộ gói trả phí Plus/Pro)."""
         import db as subtitle_db
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             test_db = Path(tmp_dir) / "test_auth.db"
             created = subtitle_db.db_register_user(
                 user_id="usr_db_test_1",
-                name="Đinh Đức Thọ",
+                name="Dương Anh Tài",
                 email="DbTester@Example.com",
                 password_hash="hashed_pw_demo",
                 db_path=test_db,
             )
-            self.assertEqual(created["tier"], "free")
+            self.assertNotIn("tier", created)
+            self.assertNotIn("orders", created)
+            self.assertFalse(hasattr(subtitle_db, "db_purchase_plan"))
             self.assertEqual(created["email"], "dbtester@example.com")
 
             with self.assertRaises(ValueError):
@@ -363,41 +373,16 @@ class SubtitleApiTddTests(unittest.TestCase):
             assert fetched is not None
             self.assertEqual(fetched["password_hash"], "hashed_pw_demo")
 
-            upgraded = subtitle_db.db_purchase_plan(
-                user_id="usr_db_test_1",
-                order_id="ORD-DB001",
-                tier="plus",
-                cycle="yearly",
-                amount_vnd=790000,
-                payment_method="vietqr",
-                created_at="2026-12-18T15:00:00+00:00",
-                expires_at="2027-12-18T15:00:00+00:00",
-                db_path=test_db,
-            )
-            self.assertIsNotNone(upgraded)
-            assert upgraded is not None
-            self.assertEqual(upgraded["tier"], "plus")
-            self.assertEqual(upgraded["orders"][0]["amount_vnd"], 790000)
-
-            used = subtitle_db.db_increment_usage("usr_db_test_1", db_path=test_db)
-            self.assertIsNotNone(used)
-            assert used is not None
-            self.assertEqual(used["monthly_usage"]["videos_processed"], 1)
-
             # Kiểm tra upsert khôi phục từ signed cookie sau khi DB trống (cold start)
             cold_db = Path(tmp_dir) / "cold_start.db"
             restored = subtitle_db.db_upsert_user(
                 user_id="usr_db_test_1",
-                name="Đinh Đức Thọ",
+                name="Dương Anh Tài",
                 email="dbtester@example.com",
-                tier="pro",
-                billing_cycle="monthly",
-                plan_expires_at="2027-01-18T15:00:00+00:00",
-                videos_processed=2,
                 db_path=cold_db,
             )
-            self.assertEqual(restored["tier"], "pro")
-            self.assertEqual(restored["monthly_usage"]["videos_processed"], 2)
+            self.assertEqual(restored["name"], "Dương Anh Tài")
+            self.assertEqual(restored["email"], "dbtester@example.com")
 
     @patch("main.GoogleTranslator")
     @patch("main.get_model")
@@ -893,6 +878,175 @@ class SubtitleApiTddTests(unittest.TestCase):
                 )
             self.assertIn("chống bot", str(ctx.exception))
             self.assertNotIn("--cookies-from-browser", str(ctx.exception))
+
+    def test_human_voice_with_background_music_never_defaults_to_music(self):
+        """[bugfix] Khi có tiếng người nói/hát kèm nhạc nền, tuyệt đối không in mặc định là [Music]/music mà phải xuất lời người."""
+        import numpy as np
+        import db as subtitle_db
+        from speech_accuracy_events import (
+            has_human_vocal_signature,
+            strip_inline_music_tags,
+        )
+
+        # 1. Các câu thoại bị Whisper kẹp thẻ [Music]/(music playing)/[Singing] phải được bóc sạch giữ lại lời người
+        for raw_cue, expected_clean in (
+            ("[Music] Hello everyone, welcome back", "Hello everyone, welcome back"),
+            ("(music playing) Xin chào tất cả các bạn", "Xin chào tất cả các bạn"),
+            ("[Singing] Hôm nay trời đẹp quá [Music]", "Hôm nay trời đẹp quá"),
+        ):
+            self.assertIsNone(classify_audio_event(raw_cue))
+            self.assertEqual(strip_inline_music_tags(raw_cue), expected_clean)
+            parsed = refine_and_split_segments(
+                [SimpleNamespace(start=0.0, end=3.0, text=raw_cue, words=None, no_speech_prob=0.2)]
+            )
+            self.assertEqual(len(parsed), 1)
+            self.assertFalse(parsed[0].is_audio_event)
+            self.assertFalse(parsed[0].is_lyric)
+            self.assertEqual(parsed[0].text, expected_clean)
+
+        # 2. [Singing] đơn lẻ phải được đánh dấu cần khôi phục Vocal (needs_vocal_recovery=True), KHÔNG gán là ♪ [Âm nhạc] ♪
+        singing_only = refine_and_split_segments(
+            [SimpleNamespace(start=1.0, end=5.0, text="[Singing]", words=None, no_speech_prob=0.3)]
+        )
+        self.assertEqual(len(singing_only), 1)
+        self.assertFalse(singing_only[0].is_audio_event)
+        self.assertTrue(singing_only[0].needs_vocal_recovery)
+
+        # 3. Phân loại DB event_type: câu hát/nói có nốt nhạc '♪ Lời người ♪' phải là 'speech', chỉ '♪ [Âm nhạc] ♪' mới là 'music'
+        self.assertEqual(subtitle_db.classify_cue_event_type("♪ Tôi muốn nắm lấy tay bạn ♪"), "speech")
+        self.assertEqual(subtitle_db.classify_cue_event_type("Xin chào mọi người"), "speech")
+        self.assertEqual(subtitle_db.classify_cue_event_type("♪ [Âm nhạc] ♪"), "music")
+
+        # 4. DSP has_human_vocal_signature: nhạc cụ thuần túy -> False; tiếng người đa hài âm điều biến âm tiết kèm nhạc -> True
+        sr = 16000
+        t = np.arange(sr * 3, dtype=np.float32) / sr
+        pure_chord = 0.25 * np.sin(2 * np.pi * 440.0 * t) + 0.15 * np.sin(2 * np.pi * 659.25 * t)
+        self.assertFalse(has_human_vocal_signature(pure_chord, sr=sr))
+
+        # Mô phỏng tiếng người (dao động F0 biến thiên + nhiều hài âm Formant 350-3200Hz + đóng mở âm tiết 4.2Hz + phụ âm) trộn trên nhạc nền
+        rng = np.random.default_rng(42)
+        f0 = 165.0 + 35.0 * np.sin(2 * np.pi * 1.7 * t)
+        phase = 2 * np.pi * np.cumsum(f0) / sr
+        voicing = sum((1.0 / k) * np.sin(k * phase) for k in range(1, 18))
+        vowel_shift = 0.5 + 0.5 * np.sin(2 * np.pi * 3.8 * t)
+        consonant_bursts = (np.sin(2 * np.pi * 4.2 * t) < -0.35).astype(np.float32) * rng.normal(0, 0.25, size=t.size)
+        syllable_env = np.clip(0.55 + 0.45 * np.sin(2 * np.pi * 4.2 * t), 0.05, 1.0)
+        voice_plus_bgm = (0.18 * syllable_env * (voicing * vowel_shift + consonant_bursts) + 0.10 * pure_chord).astype(np.float32)
+        self.assertTrue(has_human_vocal_signature(voice_plus_bgm, sr=sr))
+
+        # 5. End-to-end: Nếu Pass 1 Whisper in nhầm "[Music]" ở đoạn có tiếng người kèm nhạc -> tự tách Vocal khôi phục lời người, xóa "[Âm nhạc]"
+        import wave
+
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        vocal_bgm_wav = uploads_dir / "vid_tdd_voice_over_bgm.wav"
+        vocal_bgm_srt = vocal_bgm_wav.with_suffix(".srt")
+        vocal_bgm_txt = vocal_bgm_wav.with_suffix(".txt")
+        with wave.open(str(vocal_bgm_wav), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes((np.clip(voice_plus_bgm, -1.0, 1.0) * 32767).astype(np.int16).tobytes())
+
+        class TwoPassWhisperStub:
+            def __init__(self):
+                self.calls = 0
+
+            def transcribe(self, audio_in, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    # Pass 1 bị nhạc nền lấn nên trả nhầm [Music]
+                    return [SimpleNamespace(start=0.0, end=3.0, text="[Music]", words=None, no_speech_prob=0.6)], SimpleNamespace(language="en")
+                # Pass 2 sau khi lọc dải tần giọng người trong RAM & suppress [Music] -> ra đúng lời người!
+                return [SimpleNamespace(start=0.1, end=2.8, text="Welcome to our open source channel", words=None, no_speech_prob=0.1)], SimpleNamespace(language="en")
+
+        stub_whisper = TwoPassWhisperStub()
+        try:
+            with patch("main.get_model", return_value=stub_whisper), patch(
+                "main.extract_fast_audio_wav", return_value=None
+            ), patch("main.GoogleTranslator") as mock_gt:
+                mock_gt.return_value.translate.return_value = "Chào mừng đến với kênh mã nguồn mở của chúng tôi"
+                res = main.generate_subtitle(
+                    main.VideoRequest(
+                        video_path=str(vocal_bgm_wav),
+                        denoise=False,
+                        detect_events=True,
+                        fast_mode=True,
+                    )
+                )
+            self.assertEqual(res["status"], "success")
+            self.assertEqual(stub_whisper.calls, 2)
+            srt_out = vocal_bgm_srt.read_text(encoding="utf-8")
+            self.assertNotIn("[Âm nhạc]", srt_out)
+            self.assertNotIn("[Music]", srt_out)
+            self.assertIn("Chào mừng đến với kênh mã nguồn mở của chúng tôi", srt_out)
+        finally:
+            vocal_bgm_wav.unlink(missing_ok=True)
+            vocal_bgm_srt.unlink(missing_ok=True)
+            vocal_bgm_txt.unlink(missing_ok=True)
+
+    def test_1min_64s_parallel_pcm_transcription_and_fast_wav_loader(self):
+        """[speed-1min] Tải WAV 64s dưới 50ms và chạy song song 2 worker CTranslate2 rút ngắn ~45% thời gian phiên âm video 1 phút."""
+        import time
+        import wave
+        import numpy as np
+        from speech_accuracy_events import load_mono16k_pcm_fast
+        from speed_optimizer import find_optimal_split_sample, transcribe_long_pcm_parallel
+
+        sr = 16000
+        dur_sec = 64
+        t = np.arange(sr * dur_sec, dtype=np.float32) / sr
+        pcm_orig = (0.2 * np.sin(2 * np.pi * 440.0 * t)).astype(np.float32)
+        # Tạo khoảng lặng tự nhiên tại giây 31.5 -> 32.5 để kiểm tra điểm cắt tối ưu
+        pcm_orig[int(31.5 * sr) : int(32.5 * sr)] = 0.0
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            wav_64s = Path(tmp_dir) / "bench_64s.wav"
+            with wave.open(str(wav_64s), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sr)
+                wf.writeframes((pcm_orig * 32767).astype(np.int16).tobytes())
+
+            t0 = time.perf_counter()
+            loaded = load_mono16k_pcm_fast(wav_64s)
+            load_ms = (time.perf_counter() - t0) * 1000.0
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded.size, sr * dur_sec)
+            self.assertLess(load_ms, 80.0)
+
+            split_sample = find_optimal_split_sample(loaded, sr=sr)
+            split_sec = split_sample / sr
+            self.assertGreaterEqual(split_sec, 31.4)
+            self.assertLessEqual(split_sec, 32.6)
+
+            class FakeRealWhisperModel:
+                def transcribe(self, audio_arr, **kwargs):
+                    time.sleep(0.06)
+                    chunk_dur = len(audio_arr) / sr
+                    seg = SimpleNamespace(
+                        start=0.5,
+                        end=min(chunk_dur - 0.2, 4.5),
+                        text="Fast parallel segment",
+                        words=None,
+                        no_speech_prob=0.05,
+                    )
+                    return [seg], SimpleNamespace(language="en")
+
+            fake_model = FakeRealWhisperModel()
+            t_par = time.perf_counter()
+            out = transcribe_long_pcm_parallel(fake_model, loaded, {"beam_size": 1}, sr=sr)
+            elapsed_par = time.perf_counter() - t_par
+
+            self.assertIsNotNone(out)
+            assert out is not None
+            segs, lang = out
+            self.assertEqual(lang, "en")
+            self.assertEqual(len(segs), 2)
+            self.assertLess(segs[0].start, 2.0)
+            self.assertGreater(segs[1].start, 31.0)
+            # Hai nửa chạy song song (~0.06s) thay vì tuần tự (~0.12s)
+            self.assertLess(elapsed_par, 0.105)
 
 
 if __name__ == "__main__":

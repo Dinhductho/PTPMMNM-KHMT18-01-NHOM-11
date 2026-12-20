@@ -6,7 +6,6 @@ require_once __DIR__ . '/includes/auth.php';
 auth_send_nocache_headers();
 $currentUser = auth_current_user();
 $userPerms = auth_user_permissions($currentUser);
-$planCatalog = auth_plan_catalog();
 $csrfToken = auth_csrf_token();
 ?>
 <!DOCTYPE html>
@@ -2333,42 +2332,7 @@ $csrfToken = auth_csrf_token();
             }
         }
 
-        /* ================= AUTH, TIER PERMISSIONS & VNĐ PRICING (LIQUID GLASS) ================= */
-        .tier-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            padding: 3px 10px;
-            border-radius: 9999px;
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 0.04em;
-            text-transform: uppercase;
-            border: 1px solid transparent;
-        }
-        .tier-badge-guest {
-            background: rgba(148, 163, 184, 0.22);
-            color: #E2E8F0;
-            border-color: rgba(255, 255, 255, 0.24);
-        }
-        .tier-badge-free {
-            background: rgba(16, 185, 129, 0.22);
-            color: #A7F3D0;
-            border-color: rgba(110, 231, 183, 0.45);
-        }
-        .tier-badge-plus {
-            background: rgba(0, 195, 255, 0.24);
-            color: #7DD3FC;
-            border-color: rgba(56, 228, 255, 0.58);
-            box-shadow: 0 0 14px rgba(0, 195, 255, 0.28);
-        }
-        .tier-badge-pro {
-            background: linear-gradient(135deg, rgba(244, 114, 182, 0.36) 0%, rgba(168, 85, 247, 0.38) 100%);
-            color: #FCE7F3;
-            border-color: rgba(244, 114, 182, 0.65);
-            box-shadow: 0 0 16px rgba(236, 72, 153, 0.32);
-        }
-
+        /* ================= BASIC ACCOUNT AUTHENTICATION (LIQUID GLASS) ================= */
         .account-pill {
             display: inline-flex;
             align-items: center;
@@ -2396,7 +2360,7 @@ $csrfToken = auth_csrf_token();
             flex-shrink: 0;
         }
         .account-name {
-            max-width: 112px;
+            max-width: 132px;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -2455,182 +2419,7 @@ $csrfToken = auth_csrf_token();
             transform: scale(1.05);
         }
 
-        .lock-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            padding: 2px 8px;
-            border-radius: 9999px;
-            font-size: 11px;
-            font-weight: 700;
-            background: rgba(245, 158, 11, 0.22);
-            border: 1px solid rgba(252, 211, 77, 0.48);
-            color: #FDE68A;
-        }
-        .opt-row.is-locked-opt {
-            opacity: 0.78;
-        }
-
-        /* ================= PRICING SECTION (#pricing) ================= */
-        .pricing-toggle-wrap {
-            display: flex;
-            justify-content: center;
-            margin: 18px 0 34px;
-        }
-        .billing-switch-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 6px;
-            border-radius: 9999px;
-            background: rgba(8, 20, 40, 0.46);
-            backdrop-filter: blur(18px);
-            border: 1px solid var(--hg-border-strong);
-            box-shadow: var(--glass-rim);
-        }
-        .billing-cycle-btn {
-            min-height: 40px;
-            padding: 8px 18px;
-            border-radius: 9999px;
-            border: 0;
-            background: transparent;
-            color: var(--hg-body);
-            font-family: inherit;
-            font-size: 14px;
-            font-weight: 700;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            transition: transform 260ms var(--spring-bounce), background 200ms ease, color 180ms ease;
-        }
-        .billing-cycle-btn[aria-pressed="true"] {
-            background: var(--hg-cyan);
-            color: var(--hg-teal-dark);
-            box-shadow: 0 8px 20px rgba(0, 195, 255, 0.35);
-        }
-        .billing-cycle-btn:hover {
-            transform: scale(1.03);
-        }
-        .save-badge-mini {
-            background: rgba(16, 185, 129, 0.25);
-            border: 1px solid rgba(110, 231, 183, 0.55);
-            color: #A7F3D0;
-            padding: 2px 7px;
-            border-radius: 9999px;
-            font-size: 11px;
-            font-weight: 800;
-        }
-        .billing-cycle-btn[aria-pressed="true"] .save-badge-mini {
-            background: #042F2E;
-            color: #6EE7B7;
-            border-color: transparent;
-        }
-
-        .pricing-grid {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 20px;
-            align-items: stretch;
-        }
-        .pricing-card {
-            border-radius: 26px;
-            padding: 28px 24px;
-            background: var(--glass-bg-card);
-            backdrop-filter: var(--glass-blur);
-            -webkit-backdrop-filter: var(--glass-blur);
-            border: 1px solid var(--hg-border-strong);
-            box-shadow: var(--shadow-card), var(--glass-rim);
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            gap: 20px;
-            transition: transform 340ms var(--spring-bounce), border-color 220ms ease, box-shadow 260ms ease;
-        }
-        .pricing-card:hover {
-            transform: translateY(-6px) scale(1.014);
-        }
-        .pricing-card-plus {
-            background: linear-gradient(145deg, rgba(0, 195, 255, 0.22) 0%, rgba(10, 34, 62, 0.42) 100%);
-            border-color: rgba(56, 228, 255, 0.62);
-            box-shadow: 0 22px 54px rgba(0, 195, 255, 0.22), var(--glass-rim);
-        }
-        .pricing-card-pro {
-            background: linear-gradient(145deg, rgba(244, 114, 182, 0.24) 0%, rgba(67, 24, 96, 0.4) 100%);
-            border-color: rgba(244, 114, 182, 0.62);
-            box-shadow: 0 22px 54px rgba(236, 72, 153, 0.22), var(--glass-rim);
-        }
-        .pricing-head {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-        }
-        .pricing-name {
-            margin: 0;
-            font-family: var(--font-display);
-            font-size: 24px;
-            font-weight: 700;
-            color: #FFFFFF;
-        }
-        .pricing-price-row {
-            margin: 14px 0 6px;
-            display: flex;
-            align-items: baseline;
-            gap: 6px;
-            flex-wrap: wrap;
-        }
-        .pricing-amount {
-            font-family: var(--font-display);
-            font-size: clamp(1.9rem, 3vw, 2.55rem);
-            font-weight: 700;
-            color: #FFFFFF;
-            font-variant-numeric: tabular-nums;
-            line-height: 1.05;
-        }
-        .pricing-period {
-            font-size: 14px;
-            color: var(--hg-muted);
-            font-weight: 600;
-        }
-        .pricing-subnote {
-            min-height: 20px;
-            font-size: 12.5px;
-            color: #A7F3D0;
-            font-weight: 600;
-            margin-bottom: 10px;
-        }
-        .pricing-tagline {
-            margin: 0 0 16px;
-            font-size: 14px;
-            color: var(--hg-body);
-        }
-        .plan-feature-list {
-            list-style: none;
-            padding: 0;
-            margin: 0;
-            display: grid;
-            gap: 10px;
-        }
-        .plan-feature-list li {
-            display: flex;
-            align-items: flex-start;
-            gap: 9px;
-            font-size: 13.5px;
-            color: var(--hg-body);
-            line-height: 1.45;
-        }
-        .plan-feature-list li.is-muted-feat {
-            color: rgba(203, 213, 225, 0.58);
-        }
-        .plan-feature-list svg {
-            width: 17px;
-            height: 17px;
-            flex-shrink: 0;
-            margin-top: 2px;
-        }
-
-        /* ================= LIQUID GLASS AUTH & CHECKOUT MODALS ================= */
+        /* ================= LIQUID GLASS AUTH MODAL ================= */
         .glass-modal-backdrop {
             position: fixed;
             inset: 0;
@@ -2772,56 +2561,6 @@ $csrfToken = auth_csrf_token();
             font-weight: 600;
             margin-bottom: 14px;
         }
-        .checkout-summary {
-            padding: 14px;
-            border-radius: 16px;
-            background: rgba(8, 20, 40, 0.48);
-            border: 1px solid var(--hg-border);
-            margin-bottom: 16px;
-            display: grid;
-            gap: 8px;
-        }
-        .checkout-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            font-size: 14px;
-            color: var(--hg-body);
-        }
-        .checkout-total {
-            padding-top: 8px;
-            border-top: 1px solid var(--hg-border);
-            font-size: 18px;
-            font-weight: 800;
-            color: #38E4FF;
-        }
-        .pay-method-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 8px;
-            margin-bottom: 16px;
-        }
-        .pay-method-card {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 10px 12px;
-            border-radius: 12px;
-            border: 1px solid var(--hg-border);
-            background: rgba(255, 255, 255, 0.08);
-            color: #FFFFFF;
-            font-size: 13px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: transform 240ms var(--spring-bounce), border-color 180ms ease, background 180ms ease;
-        }
-        .pay-method-card:has(input:checked) {
-            border-color: var(--hg-cyan);
-            background: rgba(0, 195, 255, 0.22);
-        }
-        .pay-method-card input {
-            accent-color: var(--hg-cyan);
-        }
 
         @media (max-width: 1024px) {
             .hero-grid,
@@ -2833,8 +2572,7 @@ $csrfToken = auth_csrf_token();
                 position: static;
             }
             .bento-grid,
-            .video-trio-grid,
-            .pricing-grid {
+            .video-trio-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
             .footer-grid {
@@ -2864,7 +2602,6 @@ $csrfToken = auth_csrf_token();
             .sub-features-3,
             .steps-grid,
             .numbers-grid,
-            .pricing-grid,
             .footer-grid {
                 grid-template-columns: 1fr;
             }
@@ -2929,7 +2666,6 @@ $csrfToken = auth_csrf_token();
                 <a href="#showcase" class="nav-link">Đa ngôn ngữ</a>
                 <a href="#how-it-works" class="nav-link">Quy trình</a>
                 <a href="#numbers" class="nav-link">Hiệu năng</a>
-                <a href="#pricing" class="nav-link">Bảng giá</a>
                 <a href="#faq" class="nav-link">Hỏi đáp</a>
             </nav>
 
@@ -2947,19 +2683,12 @@ $csrfToken = auth_csrf_token();
                 <div id="navAuthArea" style="display: inline-flex; align-items: center; gap: 8px;">
                     <?php if ($currentUser !== null): ?>
                         <?php
-                            $uTier = (string) $userPerms['tier'];
                             $uInitial = strtoupper((string) (iconv_substr((string) $currentUser['name'], 0, 1, 'UTF-8') ?: 'U'));
                         ?>
                         <div class="account-pill" id="navAccountPill">
                             <span class="account-avatar" aria-hidden="true"><?= htmlspecialchars($uInitial, ENT_QUOTES, 'UTF-8') ?></span>
                             <span class="account-name"><?= htmlspecialchars((string) $currentUser['name'], ENT_QUOTES, 'UTF-8') ?></span>
-                            <span class="tier-badge tier-badge-<?= htmlspecialchars($uTier, ENT_QUOTES, 'UTF-8') ?>">
-                                <?= htmlspecialchars(strtoupper($uTier), ENT_QUOTES, 'UTF-8') ?>
-                            </span>
                         </div>
-                        <?php if ($uTier !== 'pro'): ?>
-                            <a href="#pricing" class="btn btn-cyan btn-nav-compact">Nâng cấp</a>
-                        <?php endif; ?>
                         <button type="button" class="btn btn-logout-mini" id="logoutBtn">Đăng xuất</button>
                     <?php else: ?>
                         <button type="button" class="btn btn-gray btn-nav-compact" id="openLoginBtn">Đăng nhập</button>
@@ -2981,11 +2710,10 @@ $csrfToken = auth_csrf_token();
             <a href="#showcase" class="nav-link">Xem trước Đa ngôn ngữ</a>
             <a href="#how-it-works" class="nav-link">Quy trình 3 bước</a>
             <a href="#numbers" class="nav-link">Hiệu năng benchmark</a>
-            <a href="#pricing" class="nav-link">Bảng giá Free / Plus / Pro</a>
             <a href="#faq" class="nav-link">Câu hỏi thường gặp</a>
             <a href="load_demo.php?sample=64s" class="btn btn-gray">Mở Demo 64s trong Editor</a>
             <?php if ($currentUser === null): ?>
-                <button type="button" class="btn btn-cyan" id="mobileLoginBtn">Đăng nhập / Đăng ký miễn phí</button>
+                <button type="button" class="btn btn-cyan" id="mobileLoginBtn">Đăng nhập / Đăng ký tài khoản</button>
             <?php endif; ?>
         </nav>
     </div>
@@ -3040,31 +2768,13 @@ $csrfToken = auth_csrf_token();
                     <div class="quota-banner" id="quotaBanner">
                         <div class="quota-banner-left" id="quotaBannerText">
                             <?php if ($currentUser !== null): ?>
-                                <?php
-                                    $tKey = (string) $userPerms['tier'];
-                                    $usedCount = (int) $userPerms['used_this_month'];
-                                    $limitCount = (int) $userPerms['monthly_limit'];
-                                    $quotaText = $tKey === 'pro'
-                                        ? "Đã dùng {$usedCount} video (Không giới hạn)"
-                                        : "Còn " . max(0, $limitCount - $usedCount) . "/{$limitCount} video tháng này";
-                                ?>
-                                <span class="tier-badge tier-badge-<?= htmlspecialchars($tKey, ENT_QUOTES, 'UTF-8') ?>">
-                                    <?= htmlspecialchars(strtoupper($tKey), ENT_QUOTES, 'UTF-8') ?>
-                                </span>
-                                <span><?= htmlspecialchars($quotaText, ENT_QUOTES, 'UTF-8') ?> • Tối đa <?= (int) $userPerms['max_file_mb'] ?> MB</span>
+                                <span>Xin chào, <strong><?= htmlspecialchars((string) $currentUser['name'], ENT_QUOTES, 'UTF-8') ?></strong> • Mở khóa đầy đủ AI Pipeline, YouTube/TikTok &amp; Hardsub (Tối đa <?= (int) $userPerms['max_file_mb'] ?> MB)</span>
                             <?php else: ?>
-                                <span class="tier-badge tier-badge-guest">KHÁCH</span>
-                                <span>Đăng nhập hoặc đăng ký tài khoản Free (0 đ) để dịch video của bạn</span>
+                                <span>Đăng nhập hoặc đăng ký tài khoản để tải lên và dịch video của bạn (Tối đa <?= (int) $userPerms['max_file_mb'] ?> MB)</span>
                             <?php endif; ?>
                         </div>
-                        <button type="button" class="quota-action-link" id="quotaBannerActionBtn">
-                            <?php if ($currentUser === null): ?>
-                                Đăng nhập / Đăng ký
-                            <?php elseif ($userPerms['tier'] === 'pro'): ?>
-                                Gói Pro đã kích hoạt
-                            <?php else: ?>
-                                Nâng cấp Plus / Pro
-                            <?php endif; ?>
+                        <button type="button" class="quota-action-link" id="quotaBannerActionBtn" style="<?= $currentUser !== null ? 'display:none;' : '' ?>">
+                            Đăng nhập / Đăng ký
                         </button>
                     </div>
 
@@ -3116,12 +2826,7 @@ $csrfToken = auth_csrf_token();
                         <div class="url-search-block">
                             <label class="url-search-label" for="videoUrlInput">
                                 <span>Hoặc tìm video theo liên kết YouTube / TikTok:</span>
-                                <span class="url-platform-hints" id="urlAccessHint">
-                                    YouTube • TikTok
-                                    <?php if (!$userPerms['allow_url_import']): ?>
-                                        <span class="lock-pill">Plus / Pro</span>
-                                    <?php endif; ?>
-                                </span>
+                                <span class="url-platform-hints" id="urlAccessHint">YouTube • TikTok</span>
                             </label>
                             <div class="url-input-row">
                                 <div class="url-input-wrap">
@@ -3182,9 +2887,6 @@ $csrfToken = auth_csrf_token();
                         <fieldset class="pipeline-options">
                             <legend class="pipeline-legend" id="pipelineLegend">
                                 Ngôn ngữ nguồn &amp; Tùy chọn AI Pipeline
-                                <?php if (!$userPerms['allow_advanced_ai']): ?>
-                                    <span class="lock-pill" style="margin-left: 6px;">Lọc nhiễu nâng cao mở ở Plus / Pro</span>
-                                <?php endif; ?>
                             </legend>
                             <div class="en-vi-controls-grid">
                                 <div class="en-vi-field">
@@ -3217,27 +2919,26 @@ $csrfToken = auth_csrf_token();
                                     </select>
                                 </div>
                             </div>
-                            <?php $advChecked = $userPerms['allow_advanced_ai'] ? 'checked' : ''; ?>
                             <div class="options-stack" id="aiOptionsStack">
-                                <label class="opt-row <?= $userPerms['allow_advanced_ai'] ? '' : 'is-locked-opt' ?>" for="optDenoise">
-                                    <input type="checkbox" id="optDenoise" name="denoise" value="1" <?= $advChecked ?>>
+                                <label class="opt-row" for="optDenoise">
+                                    <input type="checkbox" id="optDenoise" name="denoise" value="1" checked>
                                     <span>
                                         <span class="opt-title">Lọc tạp âm FFT &amp; Đa ngôn ngữ pha trộn (Code-Switching)</span>
                                         <span class="opt-desc">Khử nhiễu 85Hz–7800Hz và nhận diện từng câu Anh / Việt / Pháp độc lập.</span>
                                     </span>
                                 </label>
-                                <label class="opt-row <?= $userPerms['allow_advanced_ai'] ? '' : 'is-locked-opt' ?>" for="optEvents">
-                                    <input type="checkbox" id="optEvents" name="detect_events" value="1" <?= $advChecked ?>>
+                                <label class="opt-row" for="optEvents">
+                                    <input type="checkbox" id="optEvents" name="detect_events" value="1" checked>
                                     <span>
                                         <span class="opt-title">Nhận diện ♪ [Âm nhạc] ♪ &amp; [Tiếng động vật]</span>
-                                        <span class="opt-desc">Phân tích RMS, peak ratio và ZCR ở các đoạn phi lời thoại.</span>
+                                        <span class="opt-desc">Chỉ gắn nhãn ở đoạn không lời thoại, tự động ưu tiên chép lời khi có tiếng người kèm nhạc.</span>
                                     </span>
                                 </label>
-                                <label class="opt-row <?= $userPerms['allow_advanced_ai'] ? '' : 'is-locked-opt' ?>" for="optFast">
-                                    <input type="checkbox" id="optFast" name="fast_mode" value="1" <?= $advChecked ?>>
+                                <label class="opt-row" for="optFast">
+                                    <input type="checkbox" id="optFast" name="fast_mode" value="1" checked>
                                     <span>
                                         <span class="opt-title">Tăng tốc đa luồng CPU &amp; Dịch gộp lô + Cache</span>
-                                        <span class="opt-desc">Tối ưu luồng Whisper int8 và dịch song song giảm &gt;80% độ trễ mạng.</span>
+                                        <span class="opt-desc">Phiên âm song song video 1 phút và dịch gộp lô giảm &gt;80% độ trễ mạng.</span>
                                     </span>
                                 </label>
                             </div>
@@ -3745,129 +3446,6 @@ $csrfToken = auth_csrf_token();
             </div>
         </section>
 
-        <!-- ================= SECTION 8.5: PRICING & PERMISSIONS (FREE / PLUS / PRO VNĐ) ================= -->
-        <section id="pricing" class="section-pad">
-            <div class="container">
-                <div class="section-header-center on-video-text">
-                    <h2 class="section-h2">Chọn gói thành viên &amp; <span class="hl-cyan">Phân quyền AI</span></h2>
-                    <p class="section-desc">
-                        Khi mới tạo tài khoản, bạn được kích hoạt mặc định hạng <strong>Free (0 đ)</strong>. Nâng cấp lên <strong>Plus</strong> hoặc <strong>Pro</strong> theo tháng hoặc năm bằng tiền Việt Nam (VNĐ) để mở khóa toàn bộ sức mạnh AI &amp; Hardsub MP4.
-                    </p>
-
-                    <div class="pricing-toggle-wrap">
-                        <div class="billing-switch-pill" role="group" aria-label="Chọn chu kỳ thanh toán VNĐ">
-                            <button type="button" class="billing-cycle-btn" data-cycle="monthly" aria-pressed="true">
-                                Thanh toán theo Tháng
-                            </button>
-                            <button type="button" class="billing-cycle-btn" data-cycle="yearly" aria-pressed="false">
-                                Thanh toán theo Năm
-                                <span class="save-badge-mini">Tiết kiệm ~17%</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="pricing-grid">
-                    <!-- FREE -->
-                    <article class="pricing-card" data-plan-card="free">
-                        <div>
-                            <div class="pricing-head">
-                                <h3 class="pricing-name">Free</h3>
-                                <span class="tier-badge tier-badge-free">Mặc định khi tạo acc</span>
-                            </div>
-                            <div class="pricing-price-row">
-                                <span class="pricing-amount" data-price-plan="free">0 đ</span>
-                                <span class="pricing-period" data-period-plan="free">/ vĩnh viễn</span>
-                            </div>
-                            <div class="pricing-subnote">Khởi tạo tự động ngay khi đăng ký tài khoản</div>
-                            <p class="pricing-tagline"><?= htmlspecialchars((string) $planCatalog['free']['tagline'], ENT_QUOTES, 'UTF-8') ?></p>
-                            <ul class="plan-feature-list">
-                                <?php foreach ($planCatalog['free']['features'] as $idx => $feat): ?>
-                                    <li class="<?= $idx >= 4 ? 'is-muted-feat' : '' ?>">
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="<?= $idx >= 4 ? '#FCA5A5' : '#6EE7B7' ?>" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                            <?php if ($idx >= 4): ?>
-                                                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                                            <?php else: ?>
-                                                <polyline points="20 6 9 17 4 12"/>
-                                            <?php endif; ?>
-                                        </svg>
-                                        <span><?= htmlspecialchars((string) $feat, ENT_QUOTES, 'UTF-8') ?></span>
-                                    </li>
-                                <?php endforeach; ?>
-                            </ul>
-                        </div>
-                        <button type="button" class="btn btn-gray" id="planBtnFree" data-select-plan="free">
-                            <?php if ($currentUser === null): ?>
-                                Tạo tài khoản Free (0 đ)
-                            <?php elseif ($userPerms['tier'] === 'free'): ?>
-                                Đang sử dụng hạng Free
-                            <?php else: ?>
-                                Hạng cơ bản (0 đ)
-                            <?php endif; ?>
-                        </button>
-                    </article>
-
-                    <!-- PLUS -->
-                    <article class="pricing-card pricing-card-plus" data-plan-card="plus">
-                        <div>
-                            <div class="pricing-head">
-                                <h3 class="pricing-name">Plus</h3>
-                                <span class="tier-badge tier-badge-plus">Phổ biến</span>
-                            </div>
-                            <div class="pricing-price-row">
-                                <span class="pricing-amount" data-price-plan="plus">79.000 đ</span>
-                                <span class="pricing-period" data-period-plan="plus">/ tháng</span>
-                            </div>
-                            <div class="pricing-subnote" data-subnote-plan="plus">Hoặc 790.000 đ / năm (tặng ~2 tháng)</div>
-                            <p class="pricing-tagline"><?= htmlspecialchars((string) $planCatalog['plus']['tagline'], ENT_QUOTES, 'UTF-8') ?></p>
-                            <ul class="plan-feature-list">
-                                <?php foreach ($planCatalog['plus']['features'] as $feat): ?>
-                                    <li>
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="#38E4FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                            <polyline points="20 6 9 17 4 12"/>
-                                        </svg>
-                                        <span><?= htmlspecialchars((string) $feat, ENT_QUOTES, 'UTF-8') ?></span>
-                                    </li>
-                                <?php endforeach; ?>
-                            </ul>
-                        </div>
-                        <button type="button" class="btn btn-cyan" id="planBtnPlus" data-select-plan="plus">
-                            <?= $userPerms['tier'] === 'plus' ? 'Gia hạn / Đổi chu kỳ Plus' : 'Mua gói Plus (79.000 đ)' ?>
-                        </button>
-                    </article>
-
-                    <!-- PRO -->
-                    <article class="pricing-card pricing-card-pro" data-plan-card="pro">
-                        <div>
-                            <div class="pricing-head">
-                                <h3 class="pricing-name">Pro</h3>
-                                <span class="tier-badge tier-badge-pro">Studio Không Giới Hạn</span>
-                            </div>
-                            <div class="pricing-price-row">
-                                <span class="pricing-amount" data-price-plan="pro">199.000 đ</span>
-                                <span class="pricing-period" data-period-plan="pro">/ tháng</span>
-                            </div>
-                            <div class="pricing-subnote" data-subnote-plan="pro">Hoặc 1.990.000 đ / năm (tặng ~2 tháng)</div>
-                            <p class="pricing-tagline"><?= htmlspecialchars((string) $planCatalog['pro']['tagline'], ENT_QUOTES, 'UTF-8') ?></p>
-                            <ul class="plan-feature-list">
-                                <?php foreach ($planCatalog['pro']['features'] as $feat): ?>
-                                    <li>
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="#F472B6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                            <polyline points="20 6 9 17 4 12"/>
-                                        </svg>
-                                        <span><?= htmlspecialchars((string) $feat, ENT_QUOTES, 'UTF-8') ?></span>
-                                    </li>
-                                <?php endforeach; ?>
-                            </ul>
-                        </div>
-                        <button type="button" class="btn btn-dark" id="planBtnPro" data-select-plan="pro" style="border-color: rgba(244, 114, 182, 0.65);">
-                            <?= $userPerms['tier'] === 'pro' ? 'Gia hạn / Đổi chu kỳ Pro' : 'Mua gói Pro (199.000 đ)' ?>
-                        </button>
-                    </article>
-                </div>
-            </div>
-        </section>
-
         <!-- ================= SECTION 9: FAQ STICKY LEFT ================= -->
         <section id="faq" class="section-pad" style="padding-top: 24px;">
             <div class="container faq-grid">
@@ -3997,7 +3575,7 @@ $csrfToken = auth_csrf_token();
         </svg>
     </button>
 
-    <!-- ================= AUTH MODAL (LOGIN / REGISTER - DEFAULT FREE TIER) ================= -->
+    <!-- ================= AUTH MODAL (LOGIN / REGISTER) ================= -->
     <div id="authModal" class="glass-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
         <div class="glass-modal-dialog">
             <div class="glass-modal-head">
@@ -4011,7 +3589,7 @@ $csrfToken = auth_csrf_token();
 
             <div class="auth-tabs" role="tablist">
                 <button type="button" class="auth-tab-btn" id="tabLoginBtn" role="tab" aria-selected="true">Đăng nhập</button>
-                <button type="button" class="auth-tab-btn" id="tabRegisterBtn" role="tab" aria-selected="false">Đăng ký (Free)</button>
+                <button type="button" class="auth-tab-btn" id="tabRegisterBtn" role="tab" aria-selected="false">Đăng ký</button>
             </div>
 
             <div id="authAlert" class="auth-alert" role="alert"></div>
@@ -4034,7 +3612,7 @@ $csrfToken = auth_csrf_token();
             <!-- Register Form -->
             <form id="registerForm" style="display: none;" novalidate>
                 <div class="free-tier-note">
-                    Tài khoản mới đăng ký sẽ được cấp mặc định hạng <strong>Free (0 đ — 3 video/tháng, tối đa 50 MB)</strong>. Bạn có thể nâng cấp Plus hoặc Pro bất cứ lúc nào.
+                    Tạo tài khoản miễn phí để sử dụng đầy đủ tính năng nhận diện đa ngôn ngữ, nhập link YouTube/TikTok, chỉnh sửa phụ đề và xuất Video Hardsub MP4 (tối đa 200 MB).
                 </div>
                 <div class="form-field">
                     <label for="regName">Họ và tên</label>
@@ -4049,75 +3627,7 @@ $csrfToken = auth_csrf_token();
                     <input type="password" id="regPassword" class="glass-input" placeholder="Tạo mật khẩu bảo mật..." required autocomplete="new-password">
                 </div>
                 <button type="submit" class="btn btn-cyan" id="registerSubmitBtn" style="width: 100%; margin-top: 6px;">
-                    Tạo tài khoản hạng Free
-                </button>
-            </form>
-        </div>
-    </div>
-
-    <!-- ================= VNĐ BILLING CHECKOUT MODAL (PLUS / PRO MONTHLY OR YEARLY) ================= -->
-    <div id="checkoutModal" class="glass-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="checkoutModalTitle">
-        <div class="glass-modal-dialog">
-            <div class="glass-modal-head">
-                <h2 class="glass-modal-title" id="checkoutModalTitle">Nâng cấp gói thành viên (VNĐ)</h2>
-                <button type="button" class="glass-modal-close" id="closeCheckoutModalBtn" aria-label="Đóng hộp thoại">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                    </svg>
-                </button>
-            </div>
-
-            <div id="checkoutAlert" class="auth-alert" role="alert"></div>
-
-            <form id="checkoutForm" novalidate>
-                <input type="hidden" id="checkoutTierInput" value="plus">
-                <div class="form-field">
-                    <label>Chọn chu kỳ gói:</label>
-                    <div class="auth-tabs" style="margin-bottom: 10px;">
-                        <button type="button" class="auth-tab-btn" id="checkoutMonthlyBtn" aria-selected="true">Gói Tháng (30 ngày)</button>
-                        <button type="button" class="auth-tab-btn" id="checkoutYearlyBtn" aria-selected="false">Gói Năm (365 ngày -17%)</button>
-                    </div>
-                </div>
-
-                <div class="checkout-summary">
-                    <div class="checkout-row">
-                        <span>Hạng nâng cấp:</span>
-                        <strong id="checkoutTierLabel">PLUS</strong>
-                    </div>
-                    <div class="checkout-row">
-                        <span>Chu kỳ thanh toán:</span>
-                        <strong id="checkoutCycleLabel">Theo tháng (30 ngày)</strong>
-                    </div>
-                    <div class="checkout-row checkout-total">
-                        <span>Tổng thanh toán (VNĐ):</span>
-                        <strong id="checkoutTotalVnd">79.000 đ</strong>
-                    </div>
-                </div>
-
-                <div class="form-field">
-                    <label>Phương thức thanh toán tại Việt Nam:</label>
-                    <div class="pay-method-grid">
-                        <label class="pay-method-card">
-                            <input type="radio" name="payment_method" value="vietqr" checked>
-                            <span>VietQR / Ngân hàng</span>
-                        </label>
-                        <label class="pay-method-card">
-                            <input type="radio" name="payment_method" value="momo">
-                            <span>Ví MoMo</span>
-                        </label>
-                        <label class="pay-method-card">
-                            <input type="radio" name="payment_method" value="zalopay">
-                            <span>ZaloPay</span>
-                        </label>
-                        <label class="pay-method-card">
-                            <input type="radio" name="payment_method" value="card">
-                            <span>Thẻ ATM / Visa</span>
-                        </label>
-                    </div>
-                </div>
-
-                <button type="submit" class="btn btn-cyan" id="confirmCheckoutBtn" style="width: 100%;">
-                    Xác nhận thanh toán &amp; Kích hoạt ngay
+                    Tạo tài khoản
                 </button>
             </form>
         </div>
@@ -4127,15 +3637,13 @@ $csrfToken = auth_csrf_token();
         const APP_BOOT = <?= json_encode([
             'user' => $currentUser,
             'permissions' => $userPerms,
-            'plans' => $planCatalog,
             'csrf_token' => $csrfToken,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
         const ALLOWED_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'm4a', 'mp3', 'wav', 'ogg', 'aac'];
         let currentCsrfToken = APP_BOOT.csrf_token || '';
         let currentUserState = APP_BOOT.user || null;
         let currentPermsState = APP_BOOT.permissions;
-        const PLAN_CATALOG = APP_BOOT.plans;
-        let MAX_SIZE_BYTES = (currentPermsState.max_file_mb || 50) * 1024 * 1024;
+        let MAX_SIZE_BYTES = (currentPermsState.max_file_mb || 200) * 1024 * 1024;
 
         const siteHeader = document.getElementById('siteHeader');
         const bgWallpaperVideo = document.getElementById('bgWallpaperVideo');
@@ -4268,8 +3776,8 @@ $csrfToken = auth_csrf_token();
                 return 'Định dạng không hỗ trợ. Chọn MP4, MKV, AVI, MOV, WebM hoặc âm thanh M4A, MP3, WAV, OGG, AAC.';
             }
             if (file.size > MAX_SIZE_BYTES) {
-                const maxMb = currentPermsState.max_file_mb || 50;
-                return `Dung lượng tệp vượt giới hạn ${maxMb} MB của hạng ${(currentPermsState.tier || 'free').toUpperCase()}. Hãy nâng cấp Plus (120 MB) hoặc Pro (200 MB).`;
+                const maxMb = currentPermsState.max_file_mb || 200;
+                return `Dung lượng tệp vượt quá giới hạn tối đa ${maxMb} MB của hệ thống.`;
             }
             return '';
         }
@@ -4321,13 +3829,8 @@ $csrfToken = auth_csrf_token();
 
         async function searchVideoByUrl() {
             if (!currentPermsState.authenticated) {
-                showAlert('Vui lòng đăng nhập hoặc đăng ký tài khoản (hạng Free 0 đ) trước khi tìm kiếm video.');
+                showAlert('Vui lòng đăng nhập hoặc đăng ký tài khoản trước khi tìm kiếm video.');
                 if (typeof window.openAuthModal === 'function') window.openAuthModal('login');
-                return;
-            }
-            if (!currentPermsState.allow_url_import) {
-                showAlert('Tìm kiếm & tải video từ YouTube / TikTok chỉ mở khóa ở hạng Plus (79.000 đ/tháng) hoặc Pro (199.000 đ/tháng).');
-                if (typeof window.openCheckoutModal === 'function') window.openCheckoutModal('plus');
                 return;
             }
             const rawUrl = videoUrlInput.value.trim();
@@ -4355,8 +3858,6 @@ $csrfToken = auth_csrf_token();
                     showAlert(data.message || 'Không tìm thấy video từ liên kết đã nhập.');
                     if (data.error_type === 'auth_required' && typeof window.openAuthModal === 'function') {
                         window.openAuthModal('login');
-                    } else if (data.error_type === 'upgrade_required' && typeof window.openCheckoutModal === 'function') {
-                        window.openCheckoutModal('plus');
                     }
                     return;
                 }
@@ -4438,14 +3939,8 @@ $csrfToken = auth_csrf_token();
         uploadForm.addEventListener('submit', (e) => {
             if (!currentPermsState.authenticated) {
                 e.preventDefault();
-                showAlert('Vui lòng đăng nhập hoặc đăng ký tài khoản (hạng Free 0 đ) trước khi dịch video.');
+                showAlert('Vui lòng đăng nhập hoặc đăng ký tài khoản trước khi dịch video.');
                 if (typeof window.openAuthModal === 'function') window.openAuthModal('login');
-                return;
-            }
-            if (currentPermsState.tier !== 'pro' && currentPermsState.remaining_this_month <= 0) {
-                e.preventDefault();
-                showAlert(`Hạng ${(currentPermsState.tier || 'free').toUpperCase()} đã dùng hết ${currentPermsState.monthly_limit} video trong tháng. Hãy nâng cấp Plus hoặc Pro!`);
-                if (typeof window.openCheckoutModal === 'function') window.openCheckoutModal('plus');
                 return;
             }
 
@@ -4461,12 +3956,6 @@ $csrfToken = auth_csrf_token();
                     return;
                 }
             } else if (urlVal !== '') {
-                if (!currentPermsState.allow_url_import) {
-                    e.preventDefault();
-                    showAlert('Tải & dịch video theo link YouTube / TikTok chỉ dành cho hạng Plus (79.000 đ/tháng) hoặc Pro (199.000 đ/tháng).');
-                    if (typeof window.openCheckoutModal === 'function') window.openCheckoutModal('plus');
-                    return;
-                }
                 const urlErr = validateUrlInput(urlVal);
                 if (urlErr) {
                     e.preventDefault();
@@ -4847,7 +4336,7 @@ $csrfToken = auth_csrf_token();
 
             document.addEventListener('click', (e) => {
                 const trigger = e.target.closest(
-                    '.btn, .drop-pick-btn, .mic-record-btn, .url-search-btn, .url-clear-btn, .bg-toggle-btn, .target-combobox, .play-pill-btn, .bento-lang-btn, .switcher-tab, .seo-pill, .mobile-menu-btn, .nav-link, .scroll-top-bubble, .billing-cycle-btn, .quota-action-link'
+                    '.btn, .drop-pick-btn, .mic-record-btn, .url-search-btn, .url-clear-btn, .bg-toggle-btn, .target-combobox, .play-pill-btn, .bento-lang-btn, .switcher-tab, .seo-pill, .mobile-menu-btn, .nav-link, .scroll-top-bubble, .quota-action-link'
                 );
                 if (!trigger || trigger.disabled) return;
                 let x = e.clientX;
@@ -4861,41 +4350,19 @@ $csrfToken = auth_csrf_token();
             });
         })();
 
-        // ================= AUTH, TIERS (FREE/PLUS/PRO) & VNĐ BILLING CONTROLLER =================
-        (function initAuthAndBilling() {
+        // ================= BASIC USER AUTHENTICATION CONTROLLER =================
+        (function initBasicAuth() {
             const authModal = document.getElementById('authModal');
-            const checkoutModal = document.getElementById('checkoutModal');
             const closeAuthModalBtn = document.getElementById('closeAuthModalBtn');
-            const closeCheckoutModalBtn = document.getElementById('closeCheckoutModalBtn');
             const tabLoginBtn = document.getElementById('tabLoginBtn');
             const tabRegisterBtn = document.getElementById('tabRegisterBtn');
             const loginForm = document.getElementById('loginForm');
             const registerForm = document.getElementById('registerForm');
             const authAlert = document.getElementById('authAlert');
-            const checkoutAlert = document.getElementById('checkoutAlert');
-            const checkoutForm = document.getElementById('checkoutForm');
-            const checkoutTierInput = document.getElementById('checkoutTierInput');
-            const checkoutMonthlyBtn = document.getElementById('checkoutMonthlyBtn');
-            const checkoutYearlyBtn = document.getElementById('checkoutYearlyBtn');
-            const checkoutTierLabel = document.getElementById('checkoutTierLabel');
-            const checkoutCycleLabel = document.getElementById('checkoutCycleLabel');
-            const checkoutTotalVnd = document.getElementById('checkoutTotalVnd');
-            const confirmCheckoutBtn = document.getElementById('confirmCheckoutBtn');
             const navAuthArea = document.getElementById('navAuthArea');
             const quotaBannerText = document.getElementById('quotaBannerText');
             const quotaBannerActionBtn = document.getElementById('quotaBannerActionBtn');
             const uploadHint = document.getElementById('uploadHint');
-            const urlAccessHint = document.getElementById('urlAccessHint');
-            const pipelineLegend = document.getElementById('pipelineLegend');
-            const aiCheckboxes = ['optDenoise', 'optEvents', 'optFast'].map(id => document.getElementById(id)).filter(Boolean);
-
-            let selectedBillingCycle = 'monthly';
-            let checkoutCycle = 'monthly';
-            let pendingPlanAfterAuth = null;
-
-            function formatVnd(amount) {
-                return Number(amount || 0).toLocaleString('vi-VN') + ' đ';
-            }
 
             function escapeHtml(str) {
                 return String(str || '').replace(/[&<>"']/g, (ch) => ({
@@ -4934,78 +4401,6 @@ $csrfToken = auth_csrf_token();
                 authModal.classList.remove('open');
             }
 
-            function syncCheckoutSummary() {
-                const tier = checkoutTierInput.value === 'pro' ? 'pro' : 'plus';
-                const plan = PLAN_CATALOG[tier] || PLAN_CATALOG.plus;
-                const amount = checkoutCycle === 'yearly' ? plan.yearly_vnd : plan.monthly_vnd;
-                checkoutMonthlyBtn.setAttribute('aria-selected', String(checkoutCycle === 'monthly'));
-                checkoutYearlyBtn.setAttribute('aria-selected', String(checkoutCycle === 'yearly'));
-                checkoutTierLabel.textContent = plan.name.toUpperCase();
-                checkoutCycleLabel.textContent = checkoutCycle === 'yearly' ? 'Theo năm (365 ngày)' : 'Theo tháng (30 ngày)';
-                checkoutTotalVnd.textContent = formatVnd(amount);
-            }
-
-            function openCheckoutModal(tier = 'plus') {
-                if (!currentUserState) {
-                    pendingPlanAfterAuth = tier;
-                    openAuthModal('login');
-                    showBoxAlert(authAlert, 'Vui lòng đăng nhập hoặc đăng ký tài khoản Free trước khi nâng cấp gói ' + tier.toUpperCase() + '.');
-                    return;
-                }
-                checkoutTierInput.value = tier === 'pro' ? 'pro' : 'plus';
-                checkoutCycle = selectedBillingCycle;
-                checkoutAlert.className = 'auth-alert';
-                checkoutAlert.textContent = '';
-                syncCheckoutSummary();
-                checkoutModal.classList.add('open');
-            }
-            window.openCheckoutModal = openCheckoutModal;
-
-            function closeCheckoutModal() {
-                checkoutModal.classList.remove('open');
-            }
-
-            function updatePricingDisplay() {
-                document.querySelectorAll('.billing-cycle-btn[data-cycle]').forEach(btn => {
-                    btn.setAttribute('aria-pressed', String(btn.getAttribute('data-cycle') === selectedBillingCycle));
-                });
-
-                ['plus', 'pro'].forEach(tier => {
-                    const plan = PLAN_CATALOG[tier];
-                    const isYearly = selectedBillingCycle === 'yearly';
-                    const price = isYearly ? plan.yearly_vnd : plan.monthly_vnd;
-                    const priceEl = document.querySelector(`[data-price-plan="${tier}"]`);
-                    const periodEl = document.querySelector(`[data-period-plan="${tier}"]`);
-                    const subnoteEl = document.querySelector(`[data-subnote-plan="${tier}"]`);
-                    const btnEl = document.querySelector(`[data-select-plan="${tier}"]`);
-                    if (priceEl) priceEl.textContent = formatVnd(price);
-                    if (periodEl) periodEl.textContent = isYearly ? '/ năm' : '/ tháng';
-                    if (subnoteEl) {
-                        subnoteEl.textContent = isYearly
-                            ? `Tương đương ${formatVnd(Math.round(price / 12))} / tháng (tiết kiệm ~17%)`
-                            : `Hoặc ${formatVnd(plan.yearly_vnd)} / năm (tặng ~2 tháng)`;
-                    }
-                    if (btnEl) {
-                        if (currentPermsState.authenticated && currentPermsState.tier === tier) {
-                            btnEl.textContent = `Gia hạn / Đổi chu kỳ ${plan.name}`;
-                        } else {
-                            btnEl.textContent = `Mua gói ${plan.name} (${formatVnd(price)})`;
-                        }
-                    }
-                });
-
-                const freeBtn = document.getElementById('planBtnFree');
-                if (freeBtn) {
-                    if (!currentPermsState.authenticated) {
-                        freeBtn.textContent = 'Tạo tài khoản Free (0 đ)';
-                    } else if (currentPermsState.tier === 'free') {
-                        freeBtn.textContent = 'Đang sử dụng hạng Free';
-                    } else {
-                        freeBtn.textContent = 'Hạng cơ bản (0 đ)';
-                    }
-                }
-            }
-
             function bindNavAuthClicks() {
                 const loginBtn = document.getElementById('openLoginBtn');
                 const regBtn = document.getElementById('openRegisterBtn');
@@ -5019,19 +4414,16 @@ $csrfToken = auth_csrf_token();
                 currentUserState = user || null;
                 currentPermsState = perms;
                 if (csrf) currentCsrfToken = csrf;
-                MAX_SIZE_BYTES = (perms.max_file_mb || 50) * 1024 * 1024;
+                MAX_SIZE_BYTES = (perms.max_file_mb || 200) * 1024 * 1024;
 
                 if (navAuthArea) {
                     if (currentUserState) {
-                        const t = escapeHtml(perms.tier);
                         const initial = escapeHtml((currentUserState.name || 'U').trim().charAt(0).toUpperCase());
                         navAuthArea.innerHTML = `
                             <div class="account-pill" id="navAccountPill">
                                 <span class="account-avatar" aria-hidden="true">${initial}</span>
                                 <span class="account-name">${escapeHtml(currentUserState.name)}</span>
-                                <span class="tier-badge tier-badge-${t}">${escapeHtml(t.toUpperCase())}</span>
                             </div>
-                            ${perms.tier !== 'pro' ? '<a href="#pricing" class="btn btn-cyan btn-nav-compact">Nâng cấp</a>' : ''}
                             <button type="button" class="btn btn-logout-mini" id="logoutBtn">Đăng xuất</button>
                         `;
                     } else {
@@ -5045,47 +4437,22 @@ $csrfToken = auth_csrf_token();
 
                 if (quotaBannerText && quotaBannerActionBtn) {
                     if (currentUserState) {
-                        const t = escapeHtml(perms.tier);
-                        const qText = perms.tier === 'pro'
-                            ? `Đã dùng ${perms.used_this_month} video (Không giới hạn)`
-                            : `Còn ${perms.remaining_this_month}/${perms.monthly_limit} video tháng này`;
                         quotaBannerText.innerHTML = `
-                            <span class="tier-badge tier-badge-${t}">${escapeHtml(t.toUpperCase())}</span>
-                            <span>${escapeHtml(qText)} • Tối đa ${perms.max_file_mb} MB</span>
+                            <span>Xin chào, <strong>${escapeHtml(currentUserState.name)}</strong> • Mở khóa đầy đủ AI Pipeline, YouTube/TikTok &amp; Hardsub (Tối đa ${perms.max_file_mb || 200} MB)</span>
                         `;
-                        quotaBannerActionBtn.textContent = perms.tier === 'pro' ? 'Gói Pro đã kích hoạt' : 'Nâng cấp Plus / Pro';
+                        quotaBannerActionBtn.style.display = 'none';
                     } else {
                         quotaBannerText.innerHTML = `
-                            <span class="tier-badge tier-badge-guest">KHÁCH</span>
-                            <span>Đăng nhập hoặc đăng ký tài khoản Free (0 đ) để dịch video của bạn</span>
+                            <span>Đăng nhập hoặc đăng ký tài khoản để tải lên và dịch video của bạn (Tối đa ${perms.max_file_mb || 200} MB)</span>
                         `;
+                        quotaBannerActionBtn.style.display = '';
                         quotaBannerActionBtn.textContent = 'Đăng nhập / Đăng ký';
                     }
                 }
 
                 if (uploadHint) {
-                    uploadHint.textContent = `Kéo thả hoặc chọn MP4, MKV, AVI, MOV, WebM (Tối đa ${perms.max_file_mb} MB theo hạng)`;
+                    uploadHint.textContent = `Kéo thả MP4, MKV, AVI, MOV, WebM hoặc ghi âm iPhone .M4A, MP3, WAV (Tối đa ${perms.max_file_mb || 200} MB)`;
                 }
-
-                if (urlAccessHint) {
-                    urlAccessHint.innerHTML = perms.allow_url_import
-                        ? 'YouTube • TikTok <span class="tier-badge tier-badge-plus" style="font-size:10px;padding:1px 7px;">Đã mở khóa</span>'
-                        : 'YouTube • TikTok <span class="lock-pill">Plus / Pro</span>';
-                }
-
-                if (pipelineLegend) {
-                    pipelineLegend.innerHTML = perms.allow_advanced_ai
-                        ? 'Tùy chọn AI Pipeline (Đã mở khóa đầy đủ)'
-                        : 'Tùy chọn AI Pipeline <span class="lock-pill" style="margin-left:6px;">Mở khóa ở Plus / Pro</span>';
-                }
-
-                aiCheckboxes.forEach(cb => {
-                    const row = cb.closest('.opt-row');
-                    cb.checked = Boolean(perms.allow_advanced_ai);
-                    if (row) row.classList.toggle('is-locked-opt', !perms.allow_advanced_ai);
-                });
-
-                updatePricingDisplay();
             }
 
             async function handleLogout() {
@@ -5111,36 +4478,18 @@ $csrfToken = auth_csrf_token();
                 quotaBannerActionBtn.addEventListener('click', () => {
                     if (!currentUserState) {
                         openAuthModal('login');
-                    } else if (currentPermsState.tier !== 'pro') {
-                        const pricingEl = document.getElementById('pricing');
-                        if (pricingEl) pricingEl.scrollIntoView({ behavior: 'smooth' });
                     }
                 });
             }
-
-            aiCheckboxes.forEach(cb => {
-                cb.addEventListener('click', (e) => {
-                    if (!currentPermsState.allow_advanced_ai) {
-                        e.preventDefault();
-                        cb.checked = false;
-                        showAlert('Lọc tạp âm FFT, nhận diện ♪ [Âm nhạc] ♪ / [Động vật] và tăng tốc CPU chỉ mở khóa cho hạng Plus hoặc Pro.');
-                        openCheckoutModal('plus');
-                    }
-                });
-            });
 
             tabLoginBtn.addEventListener('click', () => setAuthTab('login'));
             tabRegisterBtn.addEventListener('click', () => setAuthTab('register'));
             closeAuthModalBtn.addEventListener('click', closeAuthModal);
             authModal.addEventListener('click', (e) => { if (e.target === authModal) closeAuthModal(); });
 
-            closeCheckoutModalBtn.addEventListener('click', closeCheckoutModal);
-            checkoutModal.addEventListener('click', (e) => { if (e.target === checkoutModal) closeCheckoutModal(); });
-
             document.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape') {
                     closeAuthModal();
-                    closeCheckoutModal();
                 }
             });
 
@@ -5164,11 +4513,6 @@ $csrfToken = auth_csrf_token();
                     applyUserStateToUI(data.user, data.permissions, data.csrf_token);
                     clearAlert();
                     closeAuthModal();
-                    if (pendingPlanAfterAuth) {
-                        const targetTier = pendingPlanAfterAuth;
-                        pendingPlanAfterAuth = null;
-                        openCheckoutModal(targetTier);
-                    }
                 } catch {
                     showBoxAlert(authAlert, 'Không thể kết nối máy chủ xác thực.');
                 } finally {
@@ -5197,11 +4541,6 @@ $csrfToken = auth_csrf_token();
                     applyUserStateToUI(data.user, data.permissions, data.csrf_token);
                     clearAlert();
                     closeAuthModal();
-                    if (pendingPlanAfterAuth) {
-                        const targetTier = pendingPlanAfterAuth;
-                        pendingPlanAfterAuth = null;
-                        openCheckoutModal(targetTier);
-                    }
                 } catch {
                     showBoxAlert(authAlert, 'Không thể kết nối máy chủ đăng ký.');
                 } finally {
@@ -5209,66 +4548,6 @@ $csrfToken = auth_csrf_token();
                 }
             });
 
-            document.querySelectorAll('.billing-cycle-btn[data-cycle]').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    selectedBillingCycle = btn.getAttribute('data-cycle') === 'yearly' ? 'yearly' : 'monthly';
-                    updatePricingDisplay();
-                });
-            });
-
-            document.querySelectorAll('[data-select-plan]').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    const tier = btn.getAttribute('data-select-plan');
-                    if (tier === 'free') {
-                        if (!currentUserState) {
-                            openAuthModal('register');
-                        } else {
-                            document.getElementById('translator-widget').scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        }
-                        return;
-                    }
-                    openCheckoutModal(tier);
-                });
-            });
-
-            checkoutMonthlyBtn.addEventListener('click', () => { checkoutCycle = 'monthly'; syncCheckoutSummary(); });
-            checkoutYearlyBtn.addEventListener('click', () => { checkoutCycle = 'yearly'; syncCheckoutSummary(); });
-
-            checkoutForm.addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const tier = checkoutTierInput.value;
-                const methodInput = checkoutForm.querySelector('input[name="payment_method"]:checked');
-                const paymentMethod = methodInput ? methodInput.value : 'vietqr';
-                confirmCheckoutBtn.disabled = true;
-                confirmCheckoutBtn.textContent = 'Đang xác thực thanh toán VNĐ...';
-                try {
-                    const resp = await fetch('billing_action.php', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            tier,
-                            cycle: checkoutCycle,
-                            payment_method: paymentMethod,
-                            csrf_token: currentCsrfToken
-                        })
-                    });
-                    const data = await resp.json();
-                    if (!resp.ok || data.status !== 'success') {
-                        showBoxAlert(checkoutAlert, data.message || 'Thanh toán thất bại.');
-                        return;
-                    }
-                    applyUserStateToUI(data.user, data.permissions, data.csrf_token);
-                    showBoxAlert(checkoutAlert, data.message, true);
-                    setTimeout(() => closeCheckoutModal(), 1100);
-                } catch {
-                    showBoxAlert(checkoutAlert, 'Không thể kết nối cổng thanh toán VNĐ.');
-                } finally {
-                    confirmCheckoutBtn.disabled = false;
-                    confirmCheckoutBtn.textContent = 'Xác nhận thanh toán & Kích hoạt ngay';
-                }
-            });
-
-            updatePricingDisplay();
             const urlParams = new URLSearchParams(window.location.search);
             const authQuery = urlParams.get('auth');
             if ((authQuery === 'login' || authQuery === 'register') && !currentUserState) {
@@ -5290,7 +4569,6 @@ $csrfToken = auth_csrf_token();
                 } catch {}
             }
 
-            // Giu nguyen trang thai tai khoan khi bam Back / Forward (BFCache) hoac mo lai app
             window.addEventListener('pageshow', (e) => {
                 if (e.persisted) {
                     syncAuthStateFromServer();

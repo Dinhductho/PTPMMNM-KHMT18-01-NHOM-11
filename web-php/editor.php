@@ -12,6 +12,8 @@ $audioOnlyExtensions = ['m4a', 'mp3', 'wav', 'ogg', 'aac'];
 $id = preg_replace('/[^a-zA-Z0-9_]/', '', $_GET['id'] ?? '');
 $ext = preg_replace('/[^a-zA-Z0-9]/', '', strtolower($_GET['ext'] ?? 'mp4'));
 $isAudioOnly = in_array($ext, $audioOnlyExtensions, true);
+$isDemoProject = in_array($id, ['vid_demo_64s', 'vid_demo_short'], true);
+$canExportHardsub = ($currentUser !== null) || $isDemoProject;
 $langs = preg_replace('/[^a-zA-Z0-9_, -]/', '', $_GET['langs'] ?? '');
 $elapsed = preg_replace('/[^0-9.]/', '', $_GET['elapsed'] ?? '');
 $saved = isset($_GET['saved']) && $_GET['saved'] === '1';
@@ -43,9 +45,13 @@ foreach ($blocks as $block) {
         }
 
         $tagType = 'speech';
-        if (strpos($text, '♪') !== false || stripos($text, '[Âm nhạc') !== false) {
+        $trimmedForTag = trim($text);
+        if (
+            stripos($trimmedForTag, '[Âm nhạc') !== false
+            || preg_match('/^[♪♫♬\s.,!?-]+$/u', $trimmedForTag) === 1
+        ) {
             $tagType = 'music';
-        } elseif (stripos($text, '[Tiếng động vật') !== false) {
+        } elseif (stripos($trimmedForTag, '[Tiếng động vật') !== false) {
             $tagType = 'animal';
         }
 
@@ -1079,13 +1085,12 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
             </div>
             <div class="stats">
                 <?php
-                    $edTier = (string) $userPerms['tier'];
-                    $edTierLabel = $currentUser !== null
-                        ? ((string) $currentUser['name'] . ' • ' . strtoupper($edTier))
+                    $edUserLabel = $currentUser !== null
+                        ? (string) $currentUser['name']
                         : 'Khách (Demo)';
                 ?>
-                <a href="index.php<?= $currentUser === null ? '?auth=login' : '#pricing' ?>" class="pill" style="text-decoration: none;">
-                    Hạng: <strong style="color: #38BDF8;"><?= htmlspecialchars($edTierLabel, ENT_QUOTES, 'UTF-8') ?></strong>
+                <a href="index.php<?= $currentUser === null ? '?auth=login' : '' ?>" class="pill" style="text-decoration: none;">
+                    Tài khoản: <strong style="color: #38BDF8;"><?= htmlspecialchars($edUserLabel, ENT_QUOTES, 'UTF-8') ?></strong>
                 </a>
                 <span class="pill" role="status" aria-atomic="true">
                     Tổng số dòng: <strong id="cueCountBadge"><?= (int) $totalCues ?></strong>
@@ -1181,9 +1186,6 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
                             <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
                         </svg>
                         Xuất Video Hardsub
-                        <?php if (!$userPerms['allow_hardsub_export']): ?>
-                            <span style="font-size:10.5px;padding:2px 7px;border-radius:9999px;background:rgba(4,37,48,0.85);color:#A5F3FC;">Plus / Pro</span>
-                        <?php endif; ?>
                     </button>
                     <?php endif; ?>
                 </div>
@@ -1300,12 +1302,10 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
                 </button>
             </div>
             <p class="modal-desc" id="exportModalDesc">
-                <?php if ($userPerms['allow_hardsub_export']): ?>
+                <?php if ($canExportHardsub): ?>
                     FFmpeg sẽ gắn cứng phụ đề tiếng Việt vào video bằng cấu hình đa luồng tốc độ cao và tải về tệp MP4 mới.
-                <?php elseif (!$userPerms['authenticated']): ?>
-                    Tính năng xuất Video Hardsub MP4 dành cho thành viên <strong>Plus (79.000 đ/tháng)</strong> hoặc <strong>Pro (199.000 đ/tháng)</strong>. Vui lòng đăng nhập và nâng cấp gói để sử dụng.
                 <?php else: ?>
-                    Tài khoản hạng <strong>Free</strong> chỉ hỗ trợ chỉnh sửa và tải tệp <code>.SRT</code> / <code>.VTT</code>. Hãy nâng cấp <strong>Plus (79.000 đ/tháng)</strong> hoặc <strong>Pro (199.000 đ/tháng)</strong> để xuất Video Hardsub MP4.
+                    Vui lòng đăng nhập hoặc đăng ký tài khoản để gắn cứng phụ đề vào video MP4 của dự án này.
                 <?php endif; ?>
             </p>
             <div class="modal-warning" id="exportUnsavedWarning">
@@ -1318,14 +1318,12 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
             </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-ghost" id="cancelExportBtn">Hủy</button>
-                <?php if ($userPerms['allow_hardsub_export']): ?>
+                <?php if ($canExportHardsub): ?>
                     <button type="button" class="btn btn-save" id="saveBeforeExportBtn" style="display:none;">Lưu thay đổi ngay</button>
                     <button type="button" class="btn btn-export" id="confirmExportBtn">Bắt đầu xuất MP4</button>
                 <?php else: ?>
                     <button type="button" class="btn btn-save" id="saveBeforeExportBtn" style="display:none;"></button>
-                    <a href="index.php<?= $userPerms['authenticated'] ? '#pricing' : '?auth=login' ?>" class="btn btn-export" id="confirmExportBtn">
-                        <?= $userPerms['authenticated'] ? 'Nâng cấp Plus / Pro (VNĐ)' : 'Đăng nhập để nâng cấp' ?>
-                    </a>
+                    <a href="index.php?auth=login" class="btn btn-export" id="confirmExportBtn">Đăng nhập tài khoản</a>
                 <?php endif; ?>
             </div>
         </div>
@@ -1333,7 +1331,7 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
 
     <script>
         const EXPORT_URL = <?= json_encode($exportUrl, JSON_UNESCAPED_SLASHES) ?>;
-        const ALLOW_HARDSUB_EXPORT = <?= json_encode((bool) $userPerms['allow_hardsub_export']) ?>;
+        const ALLOW_HARDSUB_EXPORT = <?= json_encode((bool) $canExportHardsub) ?>;
         const SRT_RANGE_RE = /^(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})$/;
 
         const player = document.getElementById('player');

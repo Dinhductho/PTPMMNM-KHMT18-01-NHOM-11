@@ -18,13 +18,13 @@ function assert_true(bool $cond, string $msg): void
 try {
     $_SESSION = [];
 
-    // 1. Khách chưa đăng nhập bị chặn khi dịch video
+    // 1. Khách chưa đăng nhập được yêu cầu đăng nhập khi tải video riêng
     $guestGate = auth_can_process_request(null, 1024, false);
-    assert_true(!$guestGate['ok'] && $guestGate['code'] === 401 && $guestGate['error_type'] === 'auth_required', 'Chặn khách chưa đăng nhập (401 auth_required)');
+    assert_true(!$guestGate['ok'] && $guestGate['code'] === 401 && $guestGate['error_type'] === 'auth_required', 'Yêu cầu đăng nhập cho khách (401 auth_required)');
 
-    // 2. Đăng ký tài khoản mới mặc định thuộc hạng Free
+    // 2. Đăng ký tài khoản cơ bản thành công (không có gói nâng cấp trả phí)
     $reg = auth_register('Nguyễn Văn Thử', 'tester@example.com', 'matkhau123');
-    assert_true($reg['ok'] === true && $reg['user']['tier'] === 'free', 'Đăng ký mới mặc định hạng Free (0 đ)');
+    assert_true($reg['ok'] === true && !isset($reg['user']['tier']), 'Đăng ký tài khoản cơ bản thành công, không gắn gói trả phí');
 
     // 3. Chặn trùng email khi đăng ký lại
     $dup = auth_register('Người Khác', 'TESTER@example.com', 'matkhau456');
@@ -37,76 +37,25 @@ try {
     $okLogin = auth_login('tester@example.com', 'matkhau123');
     assert_true($okLogin['ok'] === true && $okLogin['user']['email'] === 'tester@example.com', 'Đăng nhập đúng mật khẩu thành công');
 
-    // 5. Phân quyền hạng Free: 3 video/tháng, tối đa 50 MB, khóa URL & Hardsub & AI nâng cao
+    // 5. Mọi tài khoản đăng nhập đều mở khóa 100% tính năng (200 MB, URL Import, AI nâng cao, Hardsub MP4, không giới hạn lượt)
     $user = $okLogin['user'];
-    $freePerms = auth_user_permissions($user);
+    $perms = auth_user_permissions($user);
     assert_true(
-        $freePerms['tier'] === 'free'
-        && $freePerms['monthly_limit'] === 3
-        && $freePerms['max_file_mb'] === 50
-        && !$freePerms['allow_url_import']
-        && !$freePerms['allow_advanced_ai']
-        && !$freePerms['allow_hardsub_export'],
-        'Hạng Free chỉ có 3 video/tháng, 50 MB, khóa URL/AI nâng cao/Hardsub MP4'
+        $perms['authenticated'] === true
+        && $perms['max_file_mb'] === 200
+        && $perms['allow_url_import'] === true
+        && $perms['allow_advanced_ai'] === true
+        && $perms['allow_hardsub_export'] === true,
+        'Tài khoản cơ bản mở khóa toàn bộ 200 MB, URL YouTube/TikTok, AI nâng cao & Hardsub MP4'
     );
 
-    $freeUrlGate = auth_can_process_request($user, 0, true);
-    assert_true(!$freeUrlGate['ok'] && $freeUrlGate['code'] === 403 && $freeUrlGate['error_type'] === 'upgrade_required', 'Chặn hạng Free dùng link YouTube/TikTok (403)');
+    $urlGate = auth_can_process_request($user, 190 * 1024 * 1024, true);
+    assert_true($urlGate['ok'] === true, 'Cho phép tải tệp tới 190 MB và nhập link YouTube/TikTok không khóa gói');
 
-    $freeSizeGate = auth_can_process_request($user, 60 * 1024 * 1024, false);
-    assert_true(!$freeSizeGate['ok'] && $freeSizeGate['code'] === 403 && $freeSizeGate['error_type'] === 'size_limit_exceeded', 'Chặn hạng Free upload quá 50 MB (403)');
+    $oversizeGate = auth_can_process_request($user, 210 * 1024 * 1024, false);
+    assert_true(!$oversizeGate['ok'] && $oversizeGate['code'] === 413, 'Chặn tệp vượt ngưỡng vật lý 200 MB (413)');
 
-    $freeOkGate = auth_can_process_request($user, 10 * 1024 * 1024, false);
-    assert_true($freeOkGate['ok'] === true, 'Cho phép hạng Free upload tệp 10 MB');
-
-    // Vượt quá 3 video/tháng trên hạng Free
-    auth_increment_usage($user['id']);
-    auth_increment_usage($user['id']);
-    auth_increment_usage($user['id']);
-    $freshFree = auth_current_user();
-    $quotaGate = auth_can_process_request($freshFree, 5 * 1024 * 1024, false);
-    assert_true(!$quotaGate['ok'] && $quotaGate['code'] === 403 && $quotaGate['error_type'] === 'quota_exceeded', 'Chặn hạng Free sau khi dùng hết 3/3 video trong tháng');
-
-    // 6. Mua nâng cấp hạng Plus theo tháng (79.000 đ)
-    $plusBuy = auth_purchase_plan($user['id'], 'plus', 'monthly', 'momo');
-    assert_true(
-        $plusBuy['ok'] === true
-        && $plusBuy['order']['amount_vnd'] === 79000
-        && $plusBuy['user']['tier'] === 'plus'
-        && $plusBuy['user']['billing_cycle'] === 'monthly',
-        'Mua gói Plus theo tháng đúng giá 79.000 đ và nâng hạng thành công'
-    );
-    $plusPerms = auth_user_permissions($plusBuy['user']);
-    assert_true(
-        $plusPerms['monthly_limit'] === 30
-        && $plusPerms['max_file_mb'] === 120
-        && $plusPerms['allow_url_import']
-        && $plusPerms['allow_advanced_ai']
-        && $plusPerms['allow_hardsub_export'],
-        'Hạng Plus mở khóa 30 video/tháng, 120 MB, YouTube/TikTok, AI nâng cao & Hardsub MP4'
-    );
-
-    // 7. Mua nâng cấp hạng Pro theo năm (1.990.000 đ)
-    $proBuy = auth_purchase_plan($user['id'], 'pro', 'yearly', 'vietqr');
-    assert_true(
-        $proBuy['ok'] === true
-        && $proBuy['order']['amount_vnd'] === 1990000
-        && $proBuy['user']['tier'] === 'pro'
-        && $proBuy['user']['billing_cycle'] === 'yearly',
-        'Mua gói Pro theo năm đúng giá 1.990.000 đ và mở hạng Pro'
-    );
-    $proGate = auth_can_process_request($proBuy['user'], 190 * 1024 * 1024, true);
-    assert_true($proGate['ok'] === true, 'Hạng Pro cho phép tệp 190 MB và tải từ URL');
-
-    // 8. Tự động hạ về Free khi gói hết hạn
-    auth_with_store(function (array &$data, bool &$changed) use ($user): void {
-        $data['users'][0]['plan_expires_at'] = gmdate('c', time() - 3600);
-        $changed = true;
-    }, true);
-    $expiredUser = auth_current_user();
-    assert_true($expiredUser !== null && $expiredUser['tier'] === 'free', 'Tự động hạ về hạng Free khi gói đã hết hạn');
-
-    echo "\nALL AUTH & TIER TESTS PASSED (8/8)\n";
+    echo "\nALL BASIC AUTH TESTS PASSED (7/7)\n";
 } finally {
     if (is_file($tempStore)) {
         @unlink($tempStore);

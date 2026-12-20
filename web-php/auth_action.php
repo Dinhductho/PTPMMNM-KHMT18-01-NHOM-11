@@ -17,7 +17,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'user' => $user,
         'permissions' => auth_user_permissions($user),
         'csrf_token' => auth_csrf_token(),
-        'plans' => auth_plan_catalog(),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -50,7 +49,7 @@ if ($action === 'register') {
     $user = $res['user'];
     echo json_encode([
         'status' => 'success',
-        'message' => 'Đăng ký thành công! Tài khoản mới đã được khởi tạo ở hạng Free (0 đ).',
+        'message' => 'Đăng ký tài khoản thành công! Xin chào ' . $user['name'] . '.',
         'user' => $user,
         'permissions' => auth_user_permissions($user),
         'csrf_token' => auth_csrf_token(),
