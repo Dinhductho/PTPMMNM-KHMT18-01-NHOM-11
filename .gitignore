@@ -55,3 +55,5 @@ Desktop.ini
 # 8. Luon bao toan tron bo video & phu de minh chung Demo (bao gom bo 64 giay)
 !demo-evidence/
 !demo-evidence/**
+
+database/
