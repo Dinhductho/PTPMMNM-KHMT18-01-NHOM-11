@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS videos (
     cue_count INTEGER NOT NULL DEFAULT 0,
     music_event_count INTEGER NOT NULL DEFAULT 0,
     animal_event_count INTEGER NOT NULL DEFAULT 0,
+    duration_sec REAL NOT NULL DEFAULT 0.0,
+    user_id VARCHAR(64) NULL,
     status VARCHAR(32) NOT NULL DEFAULT 'completed',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -61,6 +63,9 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(190) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     tier VARCHAR(16) NOT NULL DEFAULT 'free',
+    role VARCHAR(16) NOT NULL DEFAULT 'user',
+    login_count INTEGER NOT NULL DEFAULT 0,
+    last_login_at VARCHAR(64) NULL,
     billing_cycle VARCHAR(16) NULL,
     plan_expires_at VARCHAR(64) NULL,
     usage_month VARCHAR(16) NOT NULL DEFAULT '',
@@ -81,6 +86,17 @@ CREATE TABLE IF NOT EXISTS billing_orders (
 );
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_orders_user_id ON billing_orders(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS site_visits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    visitor_id VARCHAR(64) NOT NULL,
+    ip_hash VARCHAR(64) NOT NULL DEFAULT '',
+    user_agent VARCHAR(255) NOT NULL DEFAULT '',
+    page VARCHAR(64) NOT NULL DEFAULT 'index.php',
+    user_id VARCHAR(64) NULL,
+    visited_at VARCHAR(64) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_visits_visited_at ON site_visits(visited_at DESC);
+CREATE INDEX IF NOT EXISTS idx_visits_visitor_id ON site_visits(visitor_id);
 """
 
 
@@ -111,6 +127,12 @@ def get_connection(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+    cols = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 def init_db(db_path: Path | None = None) -> Path:
     target = db_path or DEFAULT_DB_PATH
     schema_sql = (
@@ -120,6 +142,27 @@ def init_db(db_path: Path | None = None) -> Path:
     )
     with get_connection(target) as conn:
         conn.executescript(schema_sql)
+        # Di tru an toan cho database cu (subtitle_app.db da co san)
+        _ensure_column(conn, "videos", "duration_sec", "REAL NOT NULL DEFAULT 0.0")
+        _ensure_column(conn, "videos", "user_id", "VARCHAR(64) NULL")
+        _ensure_column(conn, "users", "role", "VARCHAR(16) NOT NULL DEFAULT 'user'")
+        _ensure_column(conn, "users", "login_count", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "users", "last_login_at", "VARCHAR(64) NULL")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS site_visits (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                visitor_id VARCHAR(64) NOT NULL,
+                ip_hash VARCHAR(64) NOT NULL DEFAULT '',
+                user_agent VARCHAR(255) NOT NULL DEFAULT '',
+                page VARCHAR(64) NOT NULL DEFAULT 'index.php',
+                user_id VARCHAR(64) NULL,
+                visited_at VARCHAR(64) NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_visits_visited_at ON site_visits(visited_at DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_visits_visitor_id ON site_visits(visitor_id)")
     return target
 
 
@@ -133,6 +176,8 @@ def save_generated_project(
     processing_time_sec: float,
     cues_data: list[dict[str, Any]],
     srt_path: str = "",
+    duration_sec: float = 0.0,
+    user_id: str | None = None,
     db_path: Path | None = None,
 ) -> None:
     """Luu hoac cap nhat du an video, danh sach cau phu de va nhat ky generate vao Database."""
@@ -146,9 +191,10 @@ def save_generated_project(
             INSERT INTO videos (
                 video_code, original_filename, file_ext, file_size_bytes,
                 detected_languages, processing_time_sec, cue_count,
-                music_event_count, animal_event_count, status, updated_at
+                music_event_count, animal_event_count, duration_sec, user_id,
+                status, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', CURRENT_TIMESTAMP)
             ON CONFLICT(video_code) DO UPDATE SET
                 original_filename = excluded.original_filename,
                 file_ext = excluded.file_ext,
@@ -158,6 +204,8 @@ def save_generated_project(
                 cue_count = excluded.cue_count,
                 music_event_count = excluded.music_event_count,
                 animal_event_count = excluded.animal_event_count,
+                duration_sec = excluded.duration_sec,
+                user_id = COALESCE(excluded.user_id, videos.user_id),
                 status = 'completed',
                 updated_at = CURRENT_TIMESTAMP
             """,
@@ -171,6 +219,8 @@ def save_generated_project(
                 len(cues_data),
                 music_count,
                 animal_count,
+                max(0.0, float(duration_sec)),
+                user_id or None,
             ),
         )
 
@@ -464,6 +514,9 @@ def _normalize_user_row(
         "name": data["name"],
         "email": data["email"],
         "tier": tier,
+        "role": str(data.get("role") or "user"),
+        "login_count": int(data.get("login_count") or 0),
+        "last_login_at": data.get("last_login_at"),
         "billing_cycle": billing_cycle,
         "plan_expires_at": plan_expires_at,
         "monthly_usage": {
@@ -484,11 +537,13 @@ def db_register_user(
     name: str,
     email: str,
     password_hash: str,
+    role: str = "user",
     db_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Tao tai khoan moi trong SQLite Database voi hang mac dinh Free."""
+    """Tao tai khoan moi trong SQLite Database."""
     init_db(db_path)
     clean_email = email.strip().lower()
+    clean_role = "admin" if role == "admin" else "user"
     now_iso = _now_iso()
     month_now = _current_month_str()
     with get_connection(db_path) as conn:
@@ -500,18 +555,225 @@ def db_register_user(
         conn.execute(
             """
             INSERT INTO users (
-                user_id, name, email, password_hash, tier, billing_cycle,
-                plan_expires_at, usage_month, videos_processed, created_at, updated_at
+                user_id, name, email, password_hash, tier, role, login_count, last_login_at,
+                billing_cycle, plan_expires_at, usage_month, videos_processed, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, 'free', NULL, NULL, ?, 0, ?, ?)
+            VALUES (?, ?, ?, ?, 'free', ?, 0, NULL, NULL, NULL, ?, 0, ?, ?)
             """,
-            (user_id, name.strip(), clean_email, password_hash, month_now, now_iso, now_iso),
+            (user_id, name.strip(), clean_email, password_hash, clean_role, month_now, now_iso, now_iso),
         )
         row = conn.execute(
             "SELECT * FROM users WHERE user_id = ?", (user_id,)
         ).fetchone()
         assert row is not None
         return _normalize_user_row(conn, row, include_hash=False)
+
+
+def db_record_login(user_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
+    """Tang so luot dang nhap (login_count) va cap nhat last_login_at de theo doi muc do quay lai."""
+    init_db(db_path)
+    now_iso = _now_iso()
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        conn.execute(
+            """
+            UPDATE users
+            SET login_count = COALESCE(login_count, 0) + 1,
+                last_login_at = ?,
+                updated_at = ?
+            WHERE user_id = ?
+            """,
+            (now_iso, now_iso, user_id),
+        )
+        updated = conn.execute(
+            "SELECT * FROM users WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        assert updated is not None
+        return _normalize_user_row(conn, updated, include_hash=False)
+
+
+def db_record_visit(
+    *,
+    visitor_id: str,
+    ip_hash: str = "",
+    user_agent: str = "",
+    page: str = "index.php",
+    user_id: str | None = None,
+    db_path: Path | None = None,
+) -> None:
+    """Ghi nhan mot luot truy cap website vao bang site_visits."""
+    init_db(db_path)
+    now_iso = _now_iso()
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO site_visits (visitor_id, ip_hash, user_agent, page, user_id, visited_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(visitor_id)[:64],
+                str(ip_hash)[:64],
+                str(user_agent)[:255],
+                str(page)[:64],
+                user_id or None,
+                now_iso,
+            ),
+        )
+
+
+def db_get_admin_analytics(db_path: Path | None = None) -> dict[str, Any]:
+    """Tong hop thong ke cho trang quan tri Admin: truy cap, do dai video & tan suat quay lai."""
+    init_db(db_path)
+    today_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    with get_connection(db_path) as conn:
+        visit_summary = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_visits,
+                COUNT(DISTINCT visitor_id) AS unique_visitors,
+                SUM(CASE WHEN substr(visited_at, 1, 10) = ? THEN 1 ELSE 0 END) AS today_visits
+            FROM site_visits
+            """,
+            (today_prefix,),
+        ).fetchone()
+
+        daily_rows = conn.execute(
+            """
+            SELECT
+                substr(visited_at, 1, 10) AS day,
+                COUNT(*) AS visits,
+                COUNT(DISTINCT visitor_id) AS unique_visitors
+            FROM site_visits
+            GROUP BY substr(visited_at, 1, 10)
+            ORDER BY day DESC
+            LIMIT 14
+            """
+        ).fetchall()
+
+        video_rows = conn.execute(
+            """
+            SELECT
+                video_code, original_filename, file_ext, file_size_bytes,
+                detected_languages, processing_time_sec, cue_count,
+                music_event_count, animal_event_count, duration_sec, user_id,
+                created_at
+            FROM videos
+            ORDER BY created_at DESC, id DESC
+            """
+        ).fetchall()
+
+        user_rows = conn.execute(
+            """
+            SELECT
+                user_id, name, email, role,
+                COALESCE(login_count, 0) AS login_count,
+                COALESCE(videos_processed, 0) AS videos_processed,
+                last_login_at, created_at
+            FROM users
+            ORDER BY COALESCE(login_count, 0) DESC, last_login_at DESC, created_at DESC
+            """
+        ).fetchall()
+
+        exports_row = conn.execute(
+            "SELECT COUNT(*) AS total_exports FROM export_history WHERE action_type = 'export_hardsub'"
+        ).fetchone()
+
+    buckets = [
+        {"key": "lt_30", "label": "Dưới 30 giây", "count": 0},
+        {"key": "30_60", "label": "30 giây – 1 phút", "count": 0},
+        {"key": "60_180", "label": "1 – 3 phút", "count": 0},
+        {"key": "180_300", "label": "3 – 5 phút", "count": 0},
+        {"key": "gt_300", "label": "Trên 5 phút", "count": 0},
+    ]
+    durations: list[float] = []
+    for vr in video_rows:
+        dur = float(vr["duration_sec"] or 0.0)
+        if dur <= 0:
+            continue
+        durations.append(dur)
+        if dur < 30:
+            buckets[0]["count"] += 1
+        elif dur < 60:
+            buckets[1]["count"] += 1
+        elif dur < 180:
+            buckets[2]["count"] += 1
+        elif dur < 300:
+            buckets[3]["count"] += 1
+        else:
+            buckets[4]["count"] += 1
+
+    avg_dur = round(sum(durations) / len(durations), 1) if durations else 0.0
+    min_dur = round(min(durations), 1) if durations else 0.0
+    max_dur = round(max(durations), 1) if durations else 0.0
+    top_bucket = max(buckets, key=lambda b: b["count"]) if durations else None
+
+    users_list: list[dict[str, Any]] = []
+    returning_users = 0
+    frequent_users = 0
+    total_logins = 0
+    for ur in user_rows:
+        lc = int(ur["login_count"] or 0)
+        total_logins += lc
+        if lc >= 2:
+            returning_users += 1
+        if lc >= 5:
+            frequent_users += 1
+            retention = "Thường xuyên"
+        elif lc >= 2:
+            retention = "Quay lại"
+        elif lc == 1:
+            retention = "Mới"
+        else:
+            retention = "Chưa đăng nhập"
+        users_list.append(
+            {
+                "id": ur["user_id"],
+                "name": ur["name"],
+                "email": ur["email"],
+                "role": ur["role"] or "user",
+                "login_count": lc,
+                "videos_processed": int(ur["videos_processed"] or 0),
+                "last_login_at": ur["last_login_at"],
+                "created_at": ur["created_at"],
+                "retention_label": retention,
+            }
+        )
+
+    total_users = len(users_list)
+    return_rate = round((returning_users / total_users) * 100.0, 1) if total_users else 0.0
+
+    return {
+        "visits": {
+            "total_visits": int(visit_summary["total_visits"] or 0) if visit_summary else 0,
+            "unique_visitors": int(visit_summary["unique_visitors"] or 0) if visit_summary else 0,
+            "today_visits": int(visit_summary["today_visits"] or 0) if visit_summary else 0,
+            "daily": [dict(r) for r in daily_rows],
+        },
+        "videos": {
+            "total_videos": len(video_rows),
+            "total_exports": int(exports_row["total_exports"] or 0) if exports_row else 0,
+            "with_duration": len(durations),
+            "avg_duration_sec": avg_dur,
+            "min_duration_sec": min_dur,
+            "max_duration_sec": max_dur,
+            "most_common_bucket": top_bucket["label"] if (top_bucket and top_bucket["count"] > 0) else "Chưa có dữ liệu",
+            "duration_buckets": buckets,
+            "recent": [dict(r) for r in video_rows[:20]],
+        },
+        "users": {
+            "total_users": total_users,
+            "total_logins": total_logins,
+            "returning_users": returning_users,
+            "frequent_users": frequent_users,
+            "return_rate_percent": return_rate,
+            "list": users_list,
+        },
+    }
 
 
 def db_get_user_by_email(

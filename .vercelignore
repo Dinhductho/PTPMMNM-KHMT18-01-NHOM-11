@@ -8,8 +8,6 @@ data
 .agents
 .git
 design-system
-demo-evidence/*.png
-demo-evidence/*.txt
 database/subtitle_app.db
 /*.md
 /*.txt

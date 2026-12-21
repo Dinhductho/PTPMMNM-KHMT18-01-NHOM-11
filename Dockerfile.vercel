@@ -1,4 +1,4 @@
-# Vercel Container Runtime (PHP 8.3 + FastAPI + Faster-Whisper + yt-dlp + FFmpeg)
+# Vercel Container Runtime (PHP 8.3 + FastAPI + Faster-Whisper + FFmpeg)
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -35,7 +35,6 @@ RUN python3 -m venv /opt/venv \
 
 COPY python-api /app/python-api
 COPY web-php /app/web-php
-COPY demo-evidence /app/demo-evidence
 COPY database /app/database
 COPY docker/start.sh /app/start.sh
 

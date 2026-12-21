@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS videos (
     cue_count INTEGER NOT NULL DEFAULT 0,
     music_event_count INTEGER NOT NULL DEFAULT 0,
     animal_event_count INTEGER NOT NULL DEFAULT 0,
+    duration_sec REAL NOT NULL DEFAULT 0.0,
+    user_id VARCHAR(64) NULL,
     status VARCHAR(32) NOT NULL DEFAULT 'completed',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -57,6 +59,9 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(190) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     tier VARCHAR(16) NOT NULL DEFAULT 'free',
+    role VARCHAR(16) NOT NULL DEFAULT 'user',
+    login_count INTEGER NOT NULL DEFAULT 0,
+    last_login_at VARCHAR(64) NULL,
     billing_cycle VARCHAR(16) NULL,
     plan_expires_at VARCHAR(64) NULL,
     usage_month VARCHAR(16) NOT NULL DEFAULT '',
@@ -80,3 +85,17 @@ CREATE TABLE IF NOT EXISTS billing_orders (
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_orders_user_id ON billing_orders(user_id, created_at DESC);
+
+-- 6. Bang ghi nhan luot truy cap website (phuc vu thong ke Admin)
+CREATE TABLE IF NOT EXISTS site_visits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    visitor_id VARCHAR(64) NOT NULL,
+    ip_hash VARCHAR(64) NOT NULL DEFAULT '',
+    user_agent VARCHAR(255) NOT NULL DEFAULT '',
+    page VARCHAR(64) NOT NULL DEFAULT 'index.php',
+    user_id VARCHAR(64) NULL,
+    visited_at VARCHAR(64) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_visits_visited_at ON site_visits(visited_at DESC);
+CREATE INDEX IF NOT EXISTS idx_visits_visitor_id ON site_visits(visitor_id);

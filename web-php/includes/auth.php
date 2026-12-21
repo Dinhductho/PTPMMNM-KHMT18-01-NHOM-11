@@ -2,8 +2,9 @@
 declare(strict_types=1);
 
 /**
- * Subtitle Studio AI — Authentication, Subscription Tiers (Free / Plus / Pro),
- * VNĐ Billing & Permission Enforcement Helper.
+ * Subtitle Studio AI — Xác thực người dùng, quyền Admin,
+ * đếm lượt đăng nhập (đánh giá mức độ quay lại) & thống kê lượt truy cập.
+ * Đã loại bỏ hoàn toàn gói mua/thanh toán: toàn bộ tính năng mở sẵn cho người dùng.
  */
 
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
@@ -17,6 +18,9 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
 }
 
 const SUBTITLE_AUTH_COOKIE_NAME = 'subtitle_auth_token';
+const SUBTITLE_VISITOR_COOKIE_NAME = 'subtitle_visitor_id';
+const SUBTITLE_MAX_UPLOAD_MB = 200;
+const SUBTITLE_MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
 function auth_send_nocache_headers(): void
 {
@@ -34,7 +38,19 @@ function auth_cookie_secret(): string
     if (is_string($env) && $env !== '') {
         return $env;
     }
-    return 'subtitle-studio-ai-nhom11-hmac-v1-2026';
+    return 'subtitle-studio-ai-nhom11-hmac-v2-2026';
+}
+
+function auth_default_admin_email(): string
+{
+    $env = getenv('SUBTITLE_ADMIN_EMAIL');
+    return is_string($env) && trim($env) !== '' ? strtolower(trim($env)) : 'admin@subtitlestudio.local';
+}
+
+function auth_default_admin_password(): string
+{
+    $env = getenv('SUBTITLE_ADMIN_PASSWORD');
+    return is_string($env) && $env !== '' ? $env : 'Admin@123456';
 }
 
 function auth_b64url_encode(string $raw): string
@@ -61,10 +77,9 @@ function auth_set_persistent_cookie(array $publicUser): void
         'id' => (string) ($publicUser['id'] ?? ''),
         'name' => (string) ($publicUser['name'] ?? ''),
         'email' => (string) ($publicUser['email'] ?? ''),
-        'tier' => (string) ($publicUser['tier'] ?? 'free'),
-        'billing_cycle' => $publicUser['billing_cycle'] ?? null,
-        'plan_expires_at' => $publicUser['plan_expires_at'] ?? null,
-        'monthly_usage' => $publicUser['monthly_usage'] ?? ['month' => gmdate('Y-m'), 'videos_processed' => 0],
+        'role' => (string) ($publicUser['role'] ?? 'user'),
+        'login_count' => (int) ($publicUser['login_count'] ?? 0),
+        'last_login_at' => $publicUser['last_login_at'] ?? null,
         'created_at' => (string) ($publicUser['created_at'] ?? ''),
         'exp' => time() + (86400 * 30),
     ];
@@ -141,30 +156,44 @@ function auth_use_db_api(): bool
     return true;
 }
 
-function auth_db_post(string $endpoint, array $body): ?array
+function auth_db_request(string $method, string $endpoint, ?array $body = null): ?array
 {
     if (!auth_use_db_api()) {
         return null;
     }
-    $json = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if ($json === false) {
-        return null;
+    $headers = "Accept: application/json\r\n";
+    $content = '';
+    if ($body !== null) {
+        $encoded = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($encoded === false) {
+            return null;
+        }
+        $content = $encoded;
+        $headers .= "Content-Type: application/json\r\n";
     }
-    $ctx = stream_context_create([
+    $opts = [
         'http' => [
-            'method' => 'POST',
-            'header' => "Content-Type: application/json\r\n",
-            'content' => $json,
-            'timeout' => 3.0,
+            'method' => $method,
+            'header' => $headers,
+            'timeout' => 2.5,
             'ignore_errors' => true,
         ],
-    ]);
+    ];
+    if ($content !== '') {
+        $opts['http']['content'] = $content;
+    }
+    $ctx = stream_context_create($opts);
     $raw = @file_get_contents('http://127.0.0.1:8000' . $endpoint, false, $ctx);
     if (!is_string($raw) || $raw === '') {
         return null;
     }
     $data = json_decode($raw, true);
     return is_array($data) ? $data : null;
+}
+
+function auth_db_post(string $endpoint, array $body): ?array
+{
+    return auth_db_request('POST', $endpoint, $body);
 }
 
 function auth_store_path(): string
@@ -179,78 +208,12 @@ function auth_store_path(): string
     return dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'users.json';
 }
 
-function auth_format_vnd(int $amount): string
+function analytics_fallback_path(): string
 {
-    return number_format($amount, 0, ',', '.') . ' đ';
-}
-
-function auth_plan_catalog(): array
-{
-    return [
-        'free' => [
-            'id' => 'free',
-            'name' => 'Free',
-            'badge' => 'Miễn phí',
-            'monthly_vnd' => 0,
-            'yearly_vnd' => 0,
-            'monthly_videos' => 3,
-            'max_file_mb' => 50,
-            'allow_url_import' => false,
-            'allow_advanced_ai' => false,
-            'allow_hardsub_export' => false,
-            'tagline' => 'Dành cho người dùng mới làm quen và thử nghiệm phụ đề cơ bản.',
-            'features' => [
-                '3 video / tháng',
-                'Dung lượng tối đa 50 MB / tệp',
-                'Tải lên tệp video trực tiếp (.mp4, .mkv, .avi, .mov, .webm)',
-                'Chỉnh sửa phụ đề & tải về tệp .SRT / .VTT',
-                'Khóa tìm kiếm YouTube / TikTok',
-                'Khóa AI lọc tạp âm FFT & Xuất Hardsub MP4',
-            ],
-        ],
-        'plus' => [
-            'id' => 'plus',
-            'name' => 'Plus',
-            'badge' => 'Phổ biến',
-            'monthly_vnd' => 79000,
-            'yearly_vnd' => 790000,
-            'monthly_videos' => 30,
-            'max_file_mb' => 120,
-            'allow_url_import' => true,
-            'allow_advanced_ai' => true,
-            'allow_hardsub_export' => true,
-            'tagline' => 'Dành cho creator, sinh viên & giảng viên cần dịch video và xuất Hardsub.',
-            'features' => [
-                '30 video / tháng',
-                'Dung lượng tối đa 120 MB / tệp',
-                'Tìm kiếm & tải thẳng video từ YouTube / TikTok',
-                'Mở khóa lọc tạp âm FFT, đa ngôn ngữ & [Âm nhạc] / [Động vật]',
-                'Tăng tốc CPU & dịch gộp lô giảm >80% độ trễ',
-                'Xuất Video Hardsub MP4 gắn cứng phụ đề không vỡ dấu',
-            ],
-        ],
-        'pro' => [
-            'id' => 'pro',
-            'name' => 'Pro',
-            'badge' => 'Studio Không Giới Hạn',
-            'monthly_vnd' => 199000,
-            'yearly_vnd' => 1990000,
-            'monthly_videos' => 999999,
-            'max_file_mb' => 200,
-            'allow_url_import' => true,
-            'allow_advanced_ai' => true,
-            'allow_hardsub_export' => true,
-            'tagline' => 'Sức mạnh tối đa cho studio, đội ngũ biên tập và xử lý video dung lượng lớn.',
-            'features' => [
-                'Không giới hạn lượt dịch video hàng tháng',
-                'Dung lượng tối đa 200 MB / tệp',
-                'Không giới hạn YouTube / TikTok URL Import',
-                'Ưu tiên luồng Whisper int8 & dịch song song tối đa',
-                'Mở khóa toàn bộ AI Pipeline + Xuất Hardsub MP4 siêu tốc',
-                'Hỗ trợ định dạng & lưu trữ dự án ưu tiên',
-            ],
-        ],
-    ];
+    if (defined('SUBTITLE_ANALYTICS_STORE_PATH')) {
+        return (string) constant('SUBTITLE_ANALYTICS_STORE_PATH');
+    }
+    return dirname(auth_store_path()) . DIRECTORY_SEPARATOR . 'analytics.json';
 }
 
 function auth_csrf_token(): string
@@ -311,51 +274,68 @@ function auth_with_store(callable $callback, bool $write = false)
     }
 }
 
-function auth_normalize_user_record(array &$user, bool &$changed): void
-{
-    $currentMonth = gmdate('Y-m');
-    if (!isset($user['monthly_usage']) || !is_array($user['monthly_usage']) || ($user['monthly_usage']['month'] ?? '') !== $currentMonth) {
-        $user['monthly_usage'] = [
-            'month' => $currentMonth,
-            'videos_processed' => 0,
-        ];
-        $changed = true;
-    }
-
-    $tier = (string) ($user['tier'] ?? 'free');
-    if (!in_array($tier, ['free', 'plus', 'pro'], true)) {
-        $user['tier'] = 'free';
-        $user['billing_cycle'] = null;
-        $user['plan_expires_at'] = null;
-        $changed = true;
-        return;
-    }
-
-    if ($tier !== 'free') {
-        $expiresAt = (string) ($user['plan_expires_at'] ?? '');
-        $ts = $expiresAt !== '' ? strtotime($expiresAt) : false;
-        if ($ts === false || $ts <= time()) {
-            $user['tier'] = 'free';
-            $user['billing_cycle'] = null;
-            $user['plan_expires_at'] = null;
-            $changed = true;
-        }
-    }
-}
-
 function auth_sanitize_public_user(array $user): array
 {
+    $role = ($user['role'] ?? 'user') === 'admin' ? 'admin' : 'user';
     return [
         'id' => (string) ($user['id'] ?? ''),
         'name' => (string) ($user['name'] ?? ''),
         'email' => (string) ($user['email'] ?? ''),
-        'tier' => (string) ($user['tier'] ?? 'free'),
-        'billing_cycle' => $user['billing_cycle'] ?? null,
-        'plan_expires_at' => $user['plan_expires_at'] ?? null,
+        'role' => $role,
+        'login_count' => (int) ($user['login_count'] ?? 0),
+        'last_login_at' => $user['last_login_at'] ?? null,
         'monthly_usage' => $user['monthly_usage'] ?? ['month' => gmdate('Y-m'), 'videos_processed' => 0],
-        'orders' => array_slice(array_reverse($user['orders'] ?? []), 0, 5),
         'created_at' => (string) ($user['created_at'] ?? ''),
     ];
+}
+
+function auth_is_admin(?array $user): bool
+{
+    return is_array($user) && (($user['role'] ?? 'user') === 'admin');
+}
+
+function auth_ensure_default_admin(): void
+{
+    $adminEmail = auth_default_admin_email();
+    $adminPassword = auth_default_admin_password();
+    $adminId = 'usr_admin_root';
+    $adminHash = password_hash($adminPassword, PASSWORD_DEFAULT);
+
+    // 1. Seed vào SQLite qua FastAPI nếu chưa có
+    $existingDb = auth_db_post('/db/auth/by-email', ['email' => $adminEmail, 'include_hash' => false]);
+    if (is_array($existingDb) && ($existingDb['status'] ?? '') === 'success') {
+        if (!is_array($existingDb['user'] ?? null)) {
+            auth_db_post('/db/auth/register', [
+                'user_id' => $adminId,
+                'name' => 'Quản trị viên',
+                'email' => $adminEmail,
+                'password_hash' => $adminHash,
+                'role' => 'admin',
+            ]);
+        }
+        return;
+    }
+
+    // 2. Fallback JSON store
+    auth_with_store(function (array &$data, bool &$changed) use ($adminEmail, $adminId, $adminHash): void {
+        foreach ($data['users'] as $u) {
+            if (strtolower((string) ($u['email'] ?? '')) === $adminEmail) {
+                return;
+            }
+        }
+        $data['users'][] = [
+            'id' => $adminId,
+            'name' => 'Quản trị viên',
+            'email' => $adminEmail,
+            'password_hash' => $adminHash,
+            'role' => 'admin',
+            'login_count' => 0,
+            'last_login_at' => null,
+            'monthly_usage' => ['month' => gmdate('Y-m'), 'videos_processed' => 0],
+            'created_at' => gmdate('c'),
+        ];
+        $changed = true;
+    }, false);
 }
 
 function auth_current_user(): ?array
@@ -371,44 +351,21 @@ function auth_current_user(): ?array
         return null;
     }
 
-    // 1. Uu tien truy van tu co so du lieu SQLite (database/subtitle_app.db qua Python API)
     $dbRes = auth_db_post('/db/auth/by-id', ['user_id' => $userId]);
     if (is_array($dbRes) && ($dbRes['status'] ?? '') === 'success') {
         $dbUser = $dbRes['user'] ?? null;
         if (is_array($dbUser)) {
-            $_SESSION['auth_user_id'] = (string) $dbUser['id'];
-            auth_set_persistent_cookie($dbUser);
-            return $dbUser;
-        }
-        // Container moi khoi dong (cold start) -> tu dong dong bo lai tu cookie da ky HMAC
-        if ($cookieUser !== null && ($cookieUser['id'] ?? '') === $userId) {
-            $upsertRes = auth_db_post('/db/auth/upsert', [
-                'user_id' => (string) $cookieUser['id'],
-                'name' => (string) $cookieUser['name'],
-                'email' => (string) $cookieUser['email'],
-                'tier' => (string) ($cookieUser['tier'] ?? 'free'),
-                'billing_cycle' => $cookieUser['billing_cycle'] ?? null,
-                'plan_expires_at' => $cookieUser['plan_expires_at'] ?? null,
-                'usage_month' => (string) ($cookieUser['monthly_usage']['month'] ?? gmdate('Y-m')),
-                'videos_processed' => (int) ($cookieUser['monthly_usage']['videos_processed'] ?? 0),
-                'created_at' => (string) ($cookieUser['created_at'] ?? ''),
-            ]);
-            if (is_array($upsertRes) && ($upsertRes['status'] ?? '') === 'success' && is_array($upsertRes['user'] ?? null)) {
-                $restored = $upsertRes['user'];
-                $_SESSION['auth_user_id'] = (string) $restored['id'];
-                auth_set_persistent_cookie($restored);
-                return $restored;
-            }
+            $pub = auth_sanitize_public_user($dbUser);
+            $_SESSION['auth_user_id'] = $pub['id'];
+            return $pub;
         }
         unset($_SESSION['auth_user_id']);
         return null;
     }
 
-    // 2. Fallback JSON store (khi chay CLI unit test hoac backend :8000 tam nghi)
     $found = auth_with_store(function (array &$data, bool &$changed) use ($userId): ?array {
-        foreach ($data['users'] as &$user) {
+        foreach ($data['users'] as $user) {
             if (($user['id'] ?? '') === $userId) {
-                auth_normalize_user_record($user, $changed);
                 return auth_sanitize_public_user($user);
             }
         }
@@ -416,29 +373,8 @@ function auth_current_user(): ?array
     }, false);
 
     if ($found === null && $cookieUser !== null) {
-        $restored = auth_with_store(function (array &$data, bool &$changed) use ($cookieUser): array {
-            $record = [
-                'id' => (string) $cookieUser['id'],
-                'name' => (string) $cookieUser['name'],
-                'email' => (string) $cookieUser['email'],
-                'password_hash' => '',
-                'tier' => (string) ($cookieUser['tier'] ?? 'free'),
-                'billing_cycle' => $cookieUser['billing_cycle'] ?? null,
-                'plan_expires_at' => $cookieUser['plan_expires_at'] ?? null,
-                'monthly_usage' => $cookieUser['monthly_usage'] ?? ['month' => gmdate('Y-m'), 'videos_processed' => 0],
-                'orders' => $cookieUser['orders'] ?? [],
-                'created_at' => (string) ($cookieUser['created_at'] ?? gmdate('c')),
-            ];
-            auth_normalize_user_record($record, $changed);
-            $data['users'][] = $record;
-            $changed = true;
-            return auth_sanitize_public_user($record);
-        }, true);
-        $_SESSION['auth_user_id'] = (string) $restored['id'];
-        auth_set_persistent_cookie($restored);
-        return $restored;
+        return $cookieUser;
     }
-
     if ($found === null) {
         unset($_SESSION['auth_user_id']);
     }
@@ -464,20 +400,23 @@ function auth_register(string $name, string $email, string $password): array
     $userId = 'usr_' . bin2hex(random_bytes(8));
     $passwordHash = password_hash($password, PASSWORD_DEFAULT);
 
-    // Uu tien luu tai khoan vao SQLite Database (database/subtitle_app.db)
     $dbRes = auth_db_post('/db/auth/register', [
         'user_id' => $userId,
         'name' => $cleanName,
         'email' => $cleanEmail,
         'password_hash' => $passwordHash,
+        'role' => 'user',
     ]);
     if (is_array($dbRes)) {
         if (($dbRes['status'] ?? '') === 'success' && is_array($dbRes['user'] ?? null)) {
-            $pubUser = $dbRes['user'];
+            $loginRes = auth_db_post('/db/auth/record-login', ['user_id' => $userId]);
+            $pubUser = auth_sanitize_public_user(
+                (is_array($loginRes) && is_array($loginRes['user'] ?? null)) ? $loginRes['user'] : $dbRes['user']
+            );
             if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
                 session_regenerate_id(true);
             }
-            $_SESSION['auth_user_id'] = (string) $pubUser['id'];
+            $_SESSION['auth_user_id'] = $pubUser['id'];
             auth_set_persistent_cookie($pubUser);
             return ['ok' => true, 'code' => 201, 'user' => $pubUser];
         }
@@ -501,14 +440,13 @@ function auth_register(string $name, string $email, string $password): array
             'name' => $cleanName,
             'email' => $cleanEmail,
             'password_hash' => $passwordHash,
-            'tier' => 'free',
-            'billing_cycle' => null,
-            'plan_expires_at' => null,
+            'role' => 'user',
+            'login_count' => 1,
+            'last_login_at' => $now,
             'monthly_usage' => [
                 'month' => gmdate('Y-m'),
                 'videos_processed' => 0,
             ],
-            'orders' => [],
             'created_at' => $now,
         ];
         $data['users'][] = $newUser;
@@ -535,6 +473,11 @@ function auth_login(string $email, string $password): array
         return ['ok' => false, 'code' => 400, 'message' => 'Vui lòng nhập đầy đủ email và mật khẩu hợp lệ.'];
     }
 
+    // Đảm bảo tài khoản admin mặc định tồn tại khi admin thử đăng nhập
+    if ($cleanEmail === auth_default_admin_email()) {
+        auth_ensure_default_admin();
+    }
+
     $dbRes = auth_db_post('/db/auth/by-email', ['email' => $cleanEmail, 'include_hash' => true]);
     if (is_array($dbRes) && ($dbRes['status'] ?? '') === 'success') {
         $userRow = $dbRes['user'] ?? null;
@@ -545,11 +488,14 @@ function auth_login(string $email, string $password): array
         if ($hash === '' || !password_verify($password, $hash)) {
             return ['ok' => false, 'code' => 401, 'message' => 'Email hoặc mật khẩu không chính xác.'];
         }
-        $pubUser = auth_sanitize_public_user($userRow);
+        $loginRes = auth_db_post('/db/auth/record-login', ['user_id' => (string) $userRow['id']]);
+        $pubUser = auth_sanitize_public_user(
+            (is_array($loginRes) && is_array($loginRes['user'] ?? null)) ? $loginRes['user'] : $userRow
+        );
         if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
         }
-        $_SESSION['auth_user_id'] = (string) $pubUser['id'];
+        $_SESSION['auth_user_id'] = $pubUser['id'];
         auth_set_persistent_cookie($pubUser);
         return ['ok' => true, 'code' => 200, 'user' => $pubUser];
     }
@@ -561,12 +507,14 @@ function auth_login(string $email, string $password): array
                 if ($hash === '' || !password_verify($password, $hash)) {
                     return ['ok' => false, 'code' => 401, 'message' => 'Email hoặc mật khẩu không chính xác.'];
                 }
-                auth_normalize_user_record($user, $changed);
+                $user['login_count'] = (int) ($user['login_count'] ?? 0) + 1;
+                $user['last_login_at'] = gmdate('c');
+                $changed = true;
                 return ['ok' => true, 'code' => 200, 'user' => auth_sanitize_public_user($user)];
             }
         }
         return ['ok' => false, 'code' => 401, 'message' => 'Email hoặc mật khẩu không chính xác.'];
-    }, false);
+    }, true);
 
     if ($result['ok'] && isset($result['user']['id'])) {
         if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
@@ -585,253 +533,195 @@ function auth_logout(): void
     auth_clear_persistent_cookie();
 }
 
-function auth_purchase_plan(string $userId, string $tier, string $cycle, string $paymentMethod = 'vietqr'): array
-{
-    $catalog = auth_plan_catalog();
-    if (!in_array($tier, ['plus', 'pro'], true)) {
-        return ['ok' => false, 'code' => 400, 'message' => 'Gói nâng cấp chỉ hỗ trợ hạng Plus hoặc Pro.'];
-    }
-    if (!in_array($cycle, ['monthly', 'yearly'], true)) {
-        return ['ok' => false, 'code' => 400, 'message' => 'Chu kỳ thanh toán phải là theo tháng (monthly) hoặc theo năm (yearly).'];
-    }
-
-    $allowedMethods = ['vietqr', 'momo', 'zalopay', 'card'];
-    if (!in_array($paymentMethod, $allowedMethods, true)) {
-        $paymentMethod = 'vietqr';
-    }
-
-    $plan = $catalog[$tier];
-    $amountVnd = $cycle === 'yearly' ? (int) $plan['yearly_vnd'] : (int) $plan['monthly_vnd'];
-    $durationSpec = $cycle === 'yearly' ? '+365 days' : '+30 days';
-    $nowTs = time();
-    $orderId = 'ORD-' . strtoupper(bin2hex(random_bytes(4)));
-    $createdAt = gmdate('c', $nowTs);
-
-    if (auth_use_db_api()) {
-        $existingUser = auth_current_user();
-        $baseTs = $nowTs;
-        if (is_array($existingUser) && ($existingUser['tier'] ?? 'free') === $tier && !empty($existingUser['plan_expires_at'])) {
-            $prevTs = strtotime((string) $existingUser['plan_expires_at']);
-            if ($prevTs !== false && $prevTs > $nowTs) {
-                $baseTs = $prevTs;
-            }
-        }
-        $expiresTs = strtotime($durationSpec, $baseTs);
-        $expiresAt = gmdate('c', $expiresTs === false ? $nowTs : $expiresTs);
-
-        $dbRes = auth_db_post('/db/auth/purchase', [
-            'user_id' => $userId,
-            'order_id' => $orderId,
-            'tier' => $tier,
-            'cycle' => $cycle,
-            'amount_vnd' => $amountVnd,
-            'payment_method' => $paymentMethod,
-            'created_at' => $createdAt,
-            'expires_at' => $expiresAt,
-        ]);
-        if (is_array($dbRes)) {
-            if (($dbRes['status'] ?? '') === 'success' && is_array($dbRes['user'] ?? null)) {
-                $updatedUser = $dbRes['user'];
-                auth_set_persistent_cookie($updatedUser);
-                $order = [
-                    'order_id' => $orderId,
-                    'tier' => $tier,
-                    'cycle' => $cycle,
-                    'amount_vnd' => $amountVnd,
-                    'payment_method' => $paymentMethod,
-                    'created_at' => $createdAt,
-                    'expires_at' => $expiresAt,
-                ];
-                return [
-                    'ok' => true,
-                    'code' => 200,
-                    'message' => 'Thanh toán ' . auth_format_vnd($amountVnd) . ' thành công! Tài khoản đã nâng cấp lên hạng ' . strtoupper($tier) . '.',
-                    'order' => $order,
-                    'user' => $updatedUser,
-                ];
-            }
-            return [
-                'ok' => false,
-                'code' => (int) ($dbRes['code'] ?? 404),
-                'message' => (string) ($dbRes['message'] ?? 'Không tìm thấy tài khoản người dùng.'),
-            ];
-        }
-    }
-
-    $res = auth_with_store(function (array &$data, bool &$changed) use ($userId, $tier, $cycle, $paymentMethod, $amountVnd, $durationSpec, $orderId, $createdAt, $nowTs): array {
-        foreach ($data['users'] as &$user) {
-            if (($user['id'] ?? '') === $userId) {
-                auth_normalize_user_record($user, $changed);
-
-                $baseTs = $nowTs;
-                if (($user['tier'] ?? 'free') === $tier && !empty($user['plan_expires_at'])) {
-                    $prevTs = strtotime((string) $user['plan_expires_at']);
-                    if ($prevTs !== false && $prevTs > $nowTs) {
-                        $baseTs = $prevTs;
-                    }
-                }
-                $expiresTs = strtotime($durationSpec, $baseTs);
-                $expiresAt = gmdate('c', $expiresTs === false ? $nowTs : $expiresTs);
-
-                $order = [
-                    'order_id' => $orderId,
-                    'tier' => $tier,
-                    'cycle' => $cycle,
-                    'amount_vnd' => $amountVnd,
-                    'payment_method' => $paymentMethod,
-                    'created_at' => $createdAt,
-                    'expires_at' => $expiresAt,
-                ];
-
-                $user['tier'] = $tier;
-                $user['billing_cycle'] = $cycle;
-                $user['plan_expires_at'] = $expiresAt;
-                if (!isset($user['orders']) || !is_array($user['orders'])) {
-                    $user['orders'] = [];
-                }
-                $user['orders'][] = $order;
-                $changed = true;
-
-                return [
-                    'ok' => true,
-                    'code' => 200,
-                    'message' => 'Thanh toán ' . auth_format_vnd($amountVnd) . ' thành công! Tài khoản đã nâng cấp lên hạng ' . strtoupper($tier) . '.',
-                    'order' => $order,
-                    'user' => auth_sanitize_public_user($user),
-                ];
-            }
-        }
-        return ['ok' => false, 'code' => 404, 'message' => 'Không tìm thấy tài khoản người dùng.'];
-    }, true);
-
-    if ($res['ok'] && isset($res['user'])) {
-        auth_set_persistent_cookie($res['user']);
-    }
-    return $res;
-}
-
 function auth_increment_usage(string $userId): void
 {
     $dbRes = auth_db_post('/db/auth/increment-usage', ['user_id' => $userId]);
-    if (is_array($dbRes) && ($dbRes['status'] ?? '') === 'success' && is_array($dbRes['user'] ?? null)) {
-        auth_set_persistent_cookie($dbRes['user']);
+    if (is_array($dbRes) && ($dbRes['status'] ?? '') === 'success') {
         return;
     }
 
     auth_with_store(function (array &$data, bool &$changed) use ($userId): void {
         foreach ($data['users'] as &$user) {
             if (($user['id'] ?? '') === $userId) {
-                auth_normalize_user_record($user, $changed);
+                if (!isset($user['monthly_usage']) || !is_array($user['monthly_usage'])) {
+                    $user['monthly_usage'] = ['month' => gmdate('Y-m'), 'videos_processed' => 0];
+                }
                 $user['monthly_usage']['videos_processed'] = (int) ($user['monthly_usage']['videos_processed'] ?? 0) + 1;
                 $changed = true;
-                auth_set_persistent_cookie(auth_sanitize_public_user($user));
                 return;
             }
         }
     }, true);
 }
 
-function auth_user_permissions(?array $user): array
+function analytics_get_or_create_visitor_id(): string
 {
-    $catalog = auth_plan_catalog();
-    if ($user === null) {
-        $free = $catalog['free'];
-        return [
-            'authenticated' => false,
-            'tier' => 'guest',
-            'tier_label' => 'Khách (Chưa đăng nhập)',
-            'monthly_limit' => 0,
-            'used_this_month' => 0,
-            'remaining_this_month' => 0,
-            'max_file_mb' => $free['max_file_mb'],
-            'max_file_bytes' => $free['max_file_mb'] * 1024 * 1024,
-            'allow_url_import' => false,
-            'allow_advanced_ai' => false,
-            'allow_hardsub_export' => false,
-            'plan_expires_at' => null,
-            'billing_cycle' => null,
-        ];
+    $existing = (string) ($_COOKIE[SUBTITLE_VISITOR_COOKIE_NAME] ?? '');
+    if (preg_match('/^[a-f0-9]{16,32}$/', $existing)) {
+        return $existing;
     }
-
-    $tier = (string) ($user['tier'] ?? 'free');
-    if (!isset($catalog[$tier])) {
-        $tier = 'free';
+    $visitorId = bin2hex(random_bytes(12));
+    if (PHP_SAPI !== 'cli' && !headers_sent()) {
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+        setcookie(SUBTITLE_VISITOR_COOKIE_NAME, $visitorId, [
+            'expires' => time() + (86400 * 180),
+            'path' => '/',
+            'secure' => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
     }
-    $plan = $catalog[$tier];
-    $used = (int) ($user['monthly_usage']['videos_processed'] ?? 0);
-    $limit = (int) $plan['monthly_videos'];
-    $remaining = $tier === 'pro' ? 999999 : max(0, $limit - $used);
-
-    return [
-        'authenticated' => true,
-        'tier' => $tier,
-        'tier_label' => $plan['name'],
-        'monthly_limit' => $limit,
-        'used_this_month' => $used,
-        'remaining_this_month' => $remaining,
-        'max_file_mb' => (int) $plan['max_file_mb'],
-        'max_file_bytes' => (int) $plan['max_file_mb'] * 1024 * 1024,
-        'allow_url_import' => (bool) $plan['allow_url_import'],
-        'allow_advanced_ai' => (bool) $plan['allow_advanced_ai'],
-        'allow_hardsub_export' => (bool) $plan['allow_hardsub_export'],
-        'plan_expires_at' => $user['plan_expires_at'] ?? null,
-        'billing_cycle' => $user['billing_cycle'] ?? null,
-    ];
+    $_COOKIE[SUBTITLE_VISITOR_COOKIE_NAME] = $visitorId;
+    return $visitorId;
 }
 
-function auth_can_process_request(?array $user, int $fileSizeBytes, bool $isUrlImport): array
+function analytics_track_visit(string $page = 'index.php', ?array $user = null): void
 {
-    $perms = auth_user_permissions($user);
-    if (!$perms['authenticated']) {
-        return [
-            'ok' => false,
-            'code' => 401,
-            'error_type' => 'auth_required',
-            'message' => 'Vui lòng đăng nhập hoặc đăng ký tài khoản (mặc định hạng Free 0 đ) để dịch video của bạn.',
+    if (PHP_SAPI === 'cli') {
+        return;
+    }
+    $visitorId = analytics_get_or_create_visitor_id();
+    $remoteIp = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $ipHash = $remoteIp !== '' ? substr(hash('sha256', $remoteIp . '|subtitle-ai'), 0, 24) : '';
+    $userAgent = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
+    $userId = is_array($user) ? ((string) ($user['id'] ?? '')) : null;
+
+    $res = auth_db_post('/db/analytics/visit', [
+        'visitor_id' => $visitorId,
+        'ip_hash' => $ipHash,
+        'user_agent' => $userAgent,
+        'page' => substr($page, 0, 64),
+        'user_id' => $userId !== '' ? $userId : null,
+    ]);
+    if (is_array($res) && ($res['status'] ?? '') === 'success') {
+        return;
+    }
+
+    // Fallback JSON nếu Python API tạm chưa chạy
+    $path = analytics_fallback_path();
+    $dir = dirname($path);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0777, true);
+    }
+    $raw = is_file($path) ? @file_get_contents($path) : false;
+    $store = is_string($raw) ? json_decode($raw, true) : null;
+    if (!is_array($store) || !isset($store['visits']) || !is_array($store['visits'])) {
+        $store = ['visits' => []];
+    }
+    $store['visits'][] = [
+        'visitor_id' => $visitorId,
+        'page' => $page,
+        'user_id' => $userId,
+        'visited_at' => gmdate('c'),
+    ];
+    if (count($store['visits']) > 2000) {
+        $store['visits'] = array_slice($store['visits'], -2000);
+    }
+    @file_put_contents($path, json_encode($store, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+}
+
+function analytics_get_admin_stats(): array
+{
+    $dbRes = auth_db_request('GET', '/db/admin/stats');
+    if (is_array($dbRes) && ($dbRes['status'] ?? '') === 'success' && is_array($dbRes['data'] ?? null)) {
+        return $dbRes['data'];
+    }
+
+    // Fallback khi backend :8000 chưa bật
+    $path = analytics_fallback_path();
+    $raw = is_file($path) ? @file_get_contents($path) : false;
+    $store = is_string($raw) ? json_decode($raw, true) : null;
+    $visits = is_array($store['visits'] ?? null) ? $store['visits'] : [];
+    $uniqueMap = [];
+    $today = gmdate('Y-m-d');
+    $todayCount = 0;
+    $dailyMap = [];
+    foreach ($visits as $v) {
+        $vid = (string) ($v['visitor_id'] ?? '');
+        if ($vid !== '') {
+            $uniqueMap[$vid] = true;
+        }
+        $day = substr((string) ($v['visited_at'] ?? ''), 0, 10);
+        if ($day === $today) {
+            $todayCount++;
+        }
+        if ($day !== '') {
+            if (!isset($dailyMap[$day])) {
+                $dailyMap[$day] = ['day' => $day, 'visits' => 0, 'visitors' => []];
+            }
+            $dailyMap[$day]['visits']++;
+            if ($vid !== '') {
+                $dailyMap[$day]['visitors'][$vid] = true;
+            }
+        }
+    }
+    krsort($dailyMap);
+    $dailyList = [];
+    foreach (array_slice($dailyMap, 0, 14) as $d) {
+        $dailyList[] = [
+            'day' => $d['day'],
+            'visits' => $d['visits'],
+            'unique_visitors' => count($d['visitors']),
         ];
     }
 
-    if ($perms['tier'] !== 'pro' && $perms['used_this_month'] >= $perms['monthly_limit']) {
-        return [
-            'ok' => false,
-            'code' => 403,
-            'error_type' => 'quota_exceeded',
-            'message' => sprintf(
-                'Tài khoản hạng %s đã dùng hết hạn mức %d/%d video trong tháng này. Hãy nâng cấp Plus (79.000 đ/tháng) hoặc Pro (199.000 đ/tháng) để tiếp tục.',
-                strtoupper($perms['tier']),
-                $perms['used_this_month'],
-                $perms['monthly_limit']
-            ),
-        ];
-    }
+    $usersList = auth_with_store(function (array &$data, bool &$changed): array {
+        $out = [];
+        foreach ($data['users'] as $u) {
+            $lc = (int) ($u['login_count'] ?? 0);
+            $label = $lc >= 5 ? 'Thường xuyên' : ($lc >= 2 ? 'Quay lại' : ($lc === 1 ? 'Mới' : 'Chưa đăng nhập'));
+            $out[] = [
+                'id' => (string) ($u['id'] ?? ''),
+                'name' => (string) ($u['name'] ?? ''),
+                'email' => (string) ($u['email'] ?? ''),
+                'role' => ($u['role'] ?? 'user') === 'admin' ? 'admin' : 'user',
+                'login_count' => $lc,
+                'videos_processed' => (int) ($u['monthly_usage']['videos_processed'] ?? 0),
+                'last_login_at' => $u['last_login_at'] ?? null,
+                'created_at' => (string) ($u['created_at'] ?? ''),
+                'retention_label' => $label,
+            ];
+        }
+        usort($out, fn($a, $b) => $b['login_count'] <=> $a['login_count']);
+        return $out;
+    }, false);
 
-    if ($isUrlImport && !$perms['allow_url_import']) {
-        return [
-            'ok' => false,
-            'code' => 403,
-            'error_type' => 'upgrade_required',
-            'message' => 'Tính năng tìm kiếm & dịch trực tiếp từ link YouTube / TikTok chỉ dành cho hạng Plus (79.000 đ/tháng) hoặc Pro (199.000 đ/tháng).',
-        ];
-    }
-
-    if ($fileSizeBytes > $perms['max_file_bytes']) {
-        return [
-            'ok' => false,
-            'code' => 403,
-            'error_type' => 'size_limit_exceeded',
-            'message' => sprintf(
-                'Dung lượng video vượt giới hạn %d MB của hạng %s. Hãy nâng cấp lên Plus (120 MB) hoặc Pro (200 MB).',
-                $perms['max_file_mb'],
-                strtoupper($perms['tier'])
-            ),
-        ];
-    }
+    $returning = count(array_filter($usersList, fn($u) => $u['login_count'] >= 2));
+    $frequent = count(array_filter($usersList, fn($u) => $u['login_count'] >= 5));
+    $totalUsers = count($usersList);
 
     return [
-        'ok' => true,
-        'code' => 200,
-        'error_type' => '',
-        'message' => '',
-        'permissions' => $perms,
+        'visits' => [
+            'total_visits' => count($visits),
+            'unique_visitors' => count($uniqueMap),
+            'today_visits' => $todayCount,
+            'daily' => $dailyList,
+        ],
+        'videos' => [
+            'total_videos' => 0,
+            'total_exports' => 0,
+            'with_duration' => 0,
+            'avg_duration_sec' => 0.0,
+            'min_duration_sec' => 0.0,
+            'max_duration_sec' => 0.0,
+            'most_common_bucket' => 'Chưa kết nối API :8000',
+            'duration_buckets' => [
+                ['key' => 'lt_30', 'label' => 'Dưới 30 giây', 'count' => 0],
+                ['key' => '30_60', 'label' => '30 giây – 1 phút', 'count' => 0],
+                ['key' => '60_180', 'label' => '1 – 3 phút', 'count' => 0],
+                ['key' => '180_300', 'label' => '3 – 5 phút', 'count' => 0],
+                ['key' => 'gt_300', 'label' => 'Trên 5 phút', 'count' => 0],
+            ],
+            'recent' => [],
+        ],
+        'users' => [
+            'total_users' => $totalUsers,
+            'total_logins' => array_sum(array_column($usersList, 'login_count')),
+            'returning_users' => $returning,
+            'frequent_users' => $frequent,
+            'return_rate_percent' => $totalUsers > 0 ? round(($returning / $totalUsers) * 100, 1) : 0.0,
+            'list' => $usersList,
+        ],
     ];
 }

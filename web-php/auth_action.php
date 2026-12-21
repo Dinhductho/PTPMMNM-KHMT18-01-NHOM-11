@@ -15,9 +15,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     echo json_encode([
         'status' => 'success',
         'user' => $user,
-        'permissions' => auth_user_permissions($user),
+        'is_admin' => auth_is_admin($user),
         'csrf_token' => auth_csrf_token(),
-        'plans' => auth_plan_catalog(),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -50,9 +49,9 @@ if ($action === 'register') {
     $user = $res['user'];
     echo json_encode([
         'status' => 'success',
-        'message' => 'Đăng ký thành công! Tài khoản mới đã được khởi tạo ở hạng Free (0 đ).',
+        'message' => 'Đăng ký thành công! Xin chào ' . $user['name'] . '.',
         'user' => $user,
-        'permissions' => auth_user_permissions($user),
+        'is_admin' => auth_is_admin($user),
         'csrf_token' => auth_csrf_token(),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
@@ -72,7 +71,7 @@ if ($action === 'login') {
         'status' => 'success',
         'message' => 'Đăng nhập thành công! Xin chào ' . $user['name'] . '.',
         'user' => $user,
-        'permissions' => auth_user_permissions($user),
+        'is_admin' => auth_is_admin($user),
         'csrf_token' => auth_csrf_token(),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
@@ -80,12 +79,11 @@ if ($action === 'login') {
 
 if ($action === 'logout') {
     auth_logout();
-    $user = null;
     echo json_encode([
         'status' => 'success',
         'message' => 'Đã đăng xuất khỏi tài khoản.',
         'user' => null,
-        'permissions' => auth_user_permissions($user),
+        'is_admin' => false,
         'csrf_token' => auth_csrf_token(),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
