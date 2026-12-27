@@ -22,7 +22,7 @@
    - **Dịch gộp lô đa luồng có bộ nhớ đệm LRU (`translate_batch_fast`)**: Tra cứu bộ nhớ đệm an toàn luồng (`_TRANSLATION_CACHE`), khử trùng lặp câu ngay trong cùng lô, gộp các câu cùng ngôn ngữ (`\n ||| \n`, giới hạn an toàn `≤ 450 ký tự/lô` tương thích fallback `MyMemoryTranslator`) và dịch song song bằng `ThreadPoolExecutor`, giúp **giảm hơn 80% độ trễ dịch mạng** (đạt **`93.67%`** trên benchmark thực nghiệm).
    - **Kết xuất FFmpeg Hardsub tốc độ cao**: Cấu hình `-threads 0 -c:v libx264 -preset ultrafast -crf 23 -movflags +faststart -c:a copy` giúp **tăng tốc độ gắn cứng phụ đề tiếng Việt vào video gấp 3–4 lần** mà vẫn bảo toàn chất lượng âm thanh gốc.
 5. **Giao diện Trình biên tập Dark Studio hiện đại (`web-php/index.php`, `editor.php`, `save.php`)**:
-   - Vùng kéo-thả video trực quan hỗ trợ tệp tới `200MB`, bảng bật/tắt 3 chế độ xử lý AI thông minh.
+   - Vùng kéo-thả video tới `200MB`, chọn riêng khử nhiễu, nhận diện nhạc/động vật, dịch tiếng Việt và làm sạch lời thoại; thanh tiến độ cập nhật theo phần trăm.
    - Trình biên tập 2 cột xem trước trực tiếp qua HTML5 `<video>` + `<track>` WebVTT, tự động tô sáng dòng phụ đề đang phát, gắn huy hiệu màu cho `♪ Âm nhạc` / `🐾 Tiếng động vật`, tìm kiếm nhanh, thêm/xóa dòng và lưu đồng bộ kép `.srt` & `.vtt` chuẩn `UTF-8` không BOM.
 
 ---
@@ -34,15 +34,16 @@
    │  1. Kéo thả Video (MP4/MKV/AVI/MOV/WebM <= 200MB) + Chọn chế độ AI
    ▼
 [PHP Frontend :8080]  index.php ──► process.php (Lưu web-php/uploads/vid_<hex>.<ext>)
-   │  2. HTTP POST /generate (video_path, denoise, detect_events, fast_mode)
+   │  2. HTTP POST /generate/jobs (video_path + các tùy chọn riêng)
    ▼
 [FastAPI Backend :8000]  python-api/main.py
-   ├── Bước A: multilingual_noise.py     ─► Lọc tạp âm nền FFmpeg FFT (16kHz mono WAV)
-   ├── Bước B: speed_optimizer.py        ─► Tối ưu cpu_threads/num_workers cho Faster-Whisper (int8)
-   ├── Bước C: speech_accuracy_events.py ─► Ngắt câu đọc nhanh/níu từ + Gắn nhãn ♪ [Âm nhạc] ♪ / [Tiếng động vật]
-   ├── Bước D: multilingual_noise.py     ─► Nhận diện ngôn ngữ riêng từng câu (Anh / Việt / Pháp...)
-   └── Bước E: speed_optimizer.py        ─► Dịch gộp lô đa luồng + LRU Cache (+ Fallback MyMemory) ──► Xuất .SRT
+   ├── Tùy chọn denoise: multilingual_noise.py ─► Lọc âm thanh bằng FFmpeg
+   ├── Whisper/VAD: musicAndAnimal.py ─► Nhận diện lời nói (luôn chạy)
+   ├── Tùy chọn detect_events: musicAndAnimal.py ─► Phân tích nhạc/động vật và khoảng trống âm thanh
+   ├── Tùy chọn translate: multilingual_noise.py ─► Nhận diện ngôn ngữ từng câu
+   └── Tùy chọn translate: speed_optimizer.py ─► Dịch theo lô/đa luồng + LRU Cache ──► Xuất .SRT
    │
+   ├── GET /generate/jobs/{job_id}: trạng thái và phần trăm tiến độ
    ▼  3. Sinh đồng bộ bản .VTT (WEBVTT) & Chuyển hướng sang Trình biên tập
 [PHP Studio Editor :8080]  editor.php ◄──► save.php (Đồng bộ kép .SRT & .VTT chuẩn UTF-8 không BOM)
    │  4. Bấm "Xuất Video Hardsub"
@@ -144,9 +145,10 @@ Trình khởi chạy (`Launcher`) sẽ tự động:
 > - `SUBTITLE_APP_NO_BROWSER=1`: Chạy dịch vụ nền mà không tự mở tab trình duyệt mới.
 
 ### Quy trình sử dụng trên giao diện Web
-1. **Tải video lên (`index.php`)**: Kéo thả tệp video (`MP4, MKV, AVI, MOV, WebM`), giữ bật 3 tuỳ chọn thông minh (*Lọc tạp âm & Đa ngôn ngữ*, *Nhận diện Âm nhạc & Tiếng động vật*, *Tăng tốc xử lý đa luồng*) và nhấn **Tải lên & Tạo phụ đề thông minh**.
-2. **Xem trước & Biên tập (`editor.php`)**: Phát video có hiển thị sẵn phụ đề tiếng Việt, nhấp vào từng câu để tua nhanh, chỉnh sửa nội dung/thời gian hoặc thêm/xóa câu rồi nhấn **Lưu thay đổi** để đồng bộ `.srt` & `.vtt`.
-3. **Tải phụ đề hoặc Kết xuất Hardsub**: Nhấn **Tải file .SRT** để lấy tệp phụ đề rời, hoặc nhấn **Xuất Video Hardsub** để FFmpeg gắn cứng phụ đề tiếng Việt vào video MP4 tốc độ cao.
+1. **Tải video lên (`index.php`)**: Chọn từng lớp xử lý độc lập. Khử nhiễu, nhận diện nhạc/động vật và dịch sang tiếng Việt mặc định bật; chuẩn hóa câu nói mặc định tắt. Bỏ chọn các bước không cần để giảm thời gian xử lý. Tối ưu Whisper luôn bật; nếu chọn dịch, hệ thống dùng dịch gộp lô.
+2. **Theo dõi tiến độ**: Thanh phần trăm và tên giai đoạn cập nhật trực tiếp trong lúc backend xử lý.
+3. **Xem trước & Biên tập (`editor.php`)**: Phát video có hiển thị sẵn phụ đề, chỉnh sửa nội dung/thời gian hoặc thêm/xóa câu rồi nhấn **Lưu thay đổi** để đồng bộ `.srt` & `.vtt`.
+4. **Tải phụ đề hoặc Kết xuất Hardsub**: Nhấn **Tải file .SRT** để lấy tệp phụ đề rời, hoặc nhấn **Xuất Video Hardsub** để FFmpeg gắn cứng phụ đề vào video MP4 tốc độ cao.
 
 ---
 
@@ -155,7 +157,9 @@ Trình khởi chạy (`Launcher`) sẽ tự động:
 | Phương thức & Đường dẫn | Mô tả | Dữ liệu đầu vào / Phản hồi tiêu biểu |
 | :--- | :--- | :--- |
 | `GET /health` | Kiểm tra trạng thái sẵn sàng của dịch vụ AI | `{"status": "ok"}` |
-| `POST /generate` | Nhận diện đa ngôn ngữ, dịch gộp lô sang tiếng Việt và xuất `.srt` (giới hạn an toàn trong `web-php/uploads/`) | **Request**: `{"video_path": ".../web-php/uploads/vid_xxx.mp4", "denoise": true, "detect_events": true, "fast_mode": true}`<br>**Response**: `{"status": "success", "language": "en", "detected_languages": "en,fr", "elapsed_sec": 8.42, "srt_path": "..."}` |
+| `POST /generate/jobs` | Tạo tiến trình nền và trả `job_id` ngay; mọi tùy chọn đều độc lập | **Request**: `{"video_path": ".../web-php/uploads/vid_xxx.mp4", "denoise": true, "detect_events": true, "translate": true, "normalize": false}`<br>**Response**: `{"status": "queued", "job_id": "..."}` |
+| `GET /generate/jobs/{job_id}` | Đọc trạng thái, giai đoạn, phần trăm và kết quả tiến trình | **Response**: `{"status": "processing", "progress": 46, "stage": "Đang nhận diện giọng nói"}` |
+| `POST /generate` | Xử lý đồng bộ tương thích ngược và xuất `.srt`; chỉ chấp nhận video trong `web-php/uploads/` | Dùng cùng payload tùy chọn với `/generate/jobs`; phản hồi metadata phụ đề khi hoàn tất. |
 
 ---
 

@@ -304,45 +304,6 @@ analytics_track_visit('index.php', $currentUser);
         }
         .file-chip.visible { display: inline-flex; }
 
-        .mic-row {
-            margin-top: 14px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 10px;
-            padding: 10px 14px;
-            border-radius: 14px;
-            background: rgba(8, 20, 38, 0.34);
-            border: 1px solid rgba(255, 255, 255, 0.18);
-        }
-        .mic-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 7px 13px;
-            border-radius: 9999px;
-            border: 1px solid rgba(255, 255, 255, 0.28);
-            background: rgba(255, 255, 255, 0.1);
-            color: #FFFFFF;
-            font-size: 13px;
-            font-weight: 600;
-            cursor: pointer;
-        }
-        .mic-btn.is-recording {
-            background: rgba(220, 38, 38, 0.36);
-            border-color: #FCA5A5;
-        }
-        .mic-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 9999px;
-            background: #FB7185;
-        }
-        .mic-timer { font-size: 12.5px; color: var(--hg-muted); font-family: var(--font-mono); }
-        .mic-preview { display: none; width: 100%; margin-top: 6px; height: 34px; }
-        .mic-preview.visible { display: block; }
-
         .submit-bar {
             margin-top: 16px;
             display: flex;
@@ -354,6 +315,42 @@ analytics_track_visit('index.php', $currentUser);
         .auto-note {
             font-size: 12.5px;
             color: var(--hg-muted);
+        }
+        .processing-options {
+            margin: 16px 0 0;
+            padding: 14px;
+            border: 1px solid var(--hg-border);
+            border-radius: 14px;
+            background: rgba(8, 20, 38, 0.3);
+        }
+        .processing-options legend {
+            padding: 0 7px;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--hg-body);
+        }
+        .processing-option {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 7px 2px;
+            color: var(--hg-body);
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .processing-option input {
+            width: 18px;
+            height: 18px;
+            margin: 1px 0 0;
+            flex: 0 0 auto;
+            accent-color: var(--hg-cyan);
+        }
+        .processing-option strong { color: #FFFFFF; }
+        .processing-option small {
+            display: block;
+            margin-top: 2px;
+            color: var(--hg-muted);
+            font-size: 11.5px;
         }
         .submit-cta {
             min-height: 46px;
@@ -375,6 +372,35 @@ analytics_track_visit('index.php', $currentUser);
         }
         @keyframes spin { to { transform: rotate(360deg); } }
         .loader-text { font-size: 13.5px; color: var(--hg-body); font-weight: 600; }
+        .progress-wrap { margin-top: 12px; text-align: left; }
+        .progress-meta {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 7px;
+            font-size: 12px;
+            color: var(--hg-muted);
+        }
+        .progress-percent { color: #FFFFFF; font-weight: 800; font-family: var(--font-mono); }
+        .progress-track {
+            height: 10px;
+            overflow: hidden;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .progress-fill {
+            width: 0;
+            height: 100%;
+            border-radius: inherit;
+            background: linear-gradient(90deg, #00C3FF, #6EE7B7);
+            transition: width 350ms ease;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .progress-fill { transition: none; }
+            .loader-spinner { animation: none; }
+        }
 
         /* 3 Core Feature Cards */
         .features-strip {
@@ -579,7 +605,7 @@ analytics_track_visit('index.php', $currentUser);
                 <div>
                     <h1 class="hero-title">Tạo phụ đề tiếng Việt tự động</h1>
                     <p class="hero-subtitle">
-                        Chỉ cần tải video hoặc tệp ghi âm lên — hệ thống tự động lọc nhạc nền, gắn nhãn
+                    Tải video hoặc tệp ghi âm lên, tự chọn từng lớp xử lý — hệ thống có thể lọc nhạc nền, gắn nhãn
                         <strong>♪ [Âm nhạc] ♪</strong> / <strong>[Tiếng động vật]</strong>, nhận diện đa ngôn ngữ,
                         dịch sang tiếng Việt và mở sẵn trình biên tập <strong>.SRT / .VTT</strong> + xuất Hardsub MP4.
                     </p>
@@ -616,17 +642,28 @@ analytics_track_visit('index.php', $currentUser);
                             </div>
                         </div>
 
-                        <div class="mic-row">
-                            <button type="button" class="mic-btn" id="recordMicBtn" aria-pressed="false">
-                                <span class="mic-dot" aria-hidden="true"></span>
-                                <span id="recordMicLabel">Ghi âm trực tiếp (Micro)</span>
-                            </button>
-                            <span class="mic-timer" id="micTimerText">00:00 / 01:00</span>
-                            <audio class="mic-preview" id="micPreviewAudio" controls></audio>
-                        </div>
+                        <fieldset class="processing-options">
+                            <legend>Chọn các lớp xử lý</legend>
+                            <label class="processing-option" for="denoiseOption">
+                                <input type="checkbox" id="denoiseOption" name="denoise" value="1" checked>
+                                <span><strong>Khử nhiễu âm thanh</strong><small>Tốn thêm thời gian chuyển đổi âm thanh; bỏ chọn để chạy nhanh hơn.</small></span>
+                            </label>
+                            <label class="processing-option" for="eventsOption">
+                                <input type="checkbox" id="eventsOption" name="detect_events" value="1" checked>
+                                <span><strong>Nhận diện nhạc và tiếng động vật</strong><small>Phân tích âm thanh nền và thêm nhãn sự kiện vào phụ đề.</small></span>
+                            </label>
+                            <label class="processing-option" for="translateOption">
+                                <input type="checkbox" id="translateOption" name="translate" value="1" checked>
+                                <span><strong>Dịch phụ đề sang tiếng Việt</strong><small>Bỏ chọn để giữ nguyên ngôn ngữ được nhận diện.</small></span>
+                            </label>
+                            <label class="processing-option" for="normalizeOption">
+                                <input type="checkbox" id="normalizeOption" name="normalize" value="1">
+                                <span><strong>Làm sạch câu nói nhanh/lặp từ</strong><small>Chuẩn hóa nhẹ văn bản nhận dạng trước khi xuất.</small></span>
+                            </label>
+                        </fieldset>
 
                         <div class="submit-bar">
-                            <span class="auto-note">Tự động áp dụng lọc nhạc nền VAD, đa ngôn ngữ &amp; dịch tiếng Việt.</span>
+                            <span class="auto-note">Tối ưu Whisper luôn bật; nếu chọn dịch, hệ thống sẽ dịch gộp lô.</span>
                             <button type="submit" class="btn btn-cyan submit-cta" id="submitBtn">
                                 <span id="submitBtnLabel">Tạo phụ đề ngay</span>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -639,20 +676,37 @@ analytics_track_visit('index.php', $currentUser);
 
                     <div id="loading" role="status" aria-live="polite">
                         <div class="loader-spinner" aria-hidden="true"></div>
-                        <div class="loader-text">Đang lọc nhạc nền, nhận diện giọng nói và dịch phụ đề tiếng Việt...</div>
+                        <div class="progress-wrap">
+                            <div class="progress-meta">
+                                <span class="loader-text" id="progressStage">Đang chờ xử lý</span>
+                                <span class="progress-percent" id="progressPercent">0%</span>
+                            </div>
+                            <div
+                                class="progress-track"
+                                id="progressTrack"
+                                role="progressbar"
+                                aria-label="Tiến độ xử lý phụ đề"
+                                aria-valuemin="0"
+                                aria-valuemax="100"
+                                aria-valuenow="0"
+                                aria-valuetext="0 phần trăm"
+                            >
+                                <div class="progress-fill" id="progressFill"></div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
         </section>
 
-        <section class="features-strip" aria-label="Các chức năng chính được áp dụng tự động">
+        <section class="features-strip" aria-label="Các lớp xử lý có thể lựa chọn">
             <article class="feat-card">
                 <h2>Lọc nhạc nền &amp; Tiếng động vật</h2>
-                <p>Tự động chạy bộ lọc VAD (`min_speech=500ms`, `min_silence=700ms`, `no_speech=0.7`) để tránh bịa lời từ nhạc nền và xuất nhãn <strong>♪ [Âm nhạc] ♪</strong> / <strong>[Tiếng động vật]</strong>.</p>
+                <p>Bật tùy chọn để nhận diện nhạc nền và tiếng động vật, rồi thêm nhãn <strong>♪ [Âm nhạc] ♪</strong> / <strong>[Tiếng động vật]</strong> vào phụ đề.</p>
             </article>
             <article class="feat-card">
                 <h2>Đa ngôn ngữ tự động</h2>
-                <p>Tự nhận diện ngôn ngữ từng câu (Anh, Việt, Pháp, Nhật, Hàn, Trung...), giữ nguyên tiếng Việt gốc và dịch gộp lô song song có bộ nhớ đệm.</p>
+                <p>Có thể bật/tắt riêng việc nhận diện ngôn ngữ từng câu và dịch sang tiếng Việt; câu tiếng Việt gốc được giữ nguyên.</p>
             </article>
             <article class="feat-card">
                 <h2>Biên tập &amp; Xuất Hardsub MP4</h2>
@@ -743,6 +797,19 @@ analytics_track_visit('index.php', $currentUser);
         const submitBtn = document.getElementById('submitBtn');
         const submitBtnLabel = document.getElementById('submitBtnLabel');
         const loadingBox = document.getElementById('loading');
+        const progressTrack = document.getElementById('progressTrack');
+        const progressFill = document.getElementById('progressFill');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressStage = document.getElementById('progressStage');
+
+        function setProgress(percent, stage) {
+            const safePercent = Math.min(100, Math.max(0, Number(percent) || 0));
+            progressTrack.setAttribute('aria-valuenow', String(safePercent));
+            progressTrack.setAttribute('aria-valuetext', `${safePercent} phần trăm`);
+            progressFill.style.width = `${safePercent}%`;
+            progressPercent.textContent = `${safePercent}%`;
+            progressStage.textContent = stage || 'Đang xử lý';
+        }
 
         function showAlert(msg) {
             formAlertText.textContent = msg;
@@ -792,11 +859,11 @@ analytics_track_visit('index.php', $currentUser);
             }
         });
 
-        uploadForm.addEventListener('submit', (e) => {
+        uploadForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
             const file = videoInput.files && videoInput.files[0];
             const err = validateFile(file);
             if (err) {
-                e.preventDefault();
                 showAlert(err);
                 pickFileBtn.focus();
                 return;
@@ -805,85 +872,53 @@ analytics_track_visit('index.php', $currentUser);
             loadingBox.classList.add('visible');
             submitBtn.disabled = true;
             submitBtnLabel.textContent = 'Đang xử lý...';
+            setProgress(0, 'Đang tải tệp và khởi tạo tác vụ');
+
+            try {
+                const startResponse = await fetch(uploadForm.action, {
+                    method: 'POST',
+                    body: new FormData(uploadForm)
+                });
+                const started = await startResponse.json().catch(() => ({}));
+                if (!startResponse.ok || started.status !== 'queued' || !started.job_id) {
+                    throw new Error(started.message || 'Không thể khởi tạo tiến trình xử lý.');
+                }
+
+                while (true) {
+                    await new Promise(resolve => setTimeout(resolve, 900));
+                    const statusResponse = await fetch(
+                        `${uploadForm.action}?job_id=${encodeURIComponent(started.job_id)}`,
+                        { headers: { 'Accept': 'application/json' } }
+                    );
+                    const state = await statusResponse.json().catch(() => ({}));
+                    if (!statusResponse.ok || state.status === 'error') {
+                        throw new Error(state.message || 'Không thể đọc tiến trình xử lý.');
+                    }
+
+                    setProgress(state.progress, state.stage);
+                    if (state.status === 'success') {
+                        const params = new URLSearchParams({
+                            id: state.id,
+                            ext: state.ext,
+                            langs: state.detected_languages || 'auto',
+                            elapsed: state.elapsed_sec || ''
+                        });
+                        window.location.assign(`editor.php?${params.toString()}`);
+                        return;
+                    }
+                }
+            } catch (error) {
+                loadingBox.classList.remove('visible');
+                submitBtn.disabled = false;
+                submitBtnLabel.textContent = 'Tạo phụ đề ngay';
+                showAlert(error instanceof Error ? error.message : 'Đã xảy ra lỗi khi xử lý tệp.');
+            }
         });
         window.addEventListener('pageshow', () => {
             loadingBox.classList.remove('visible');
             submitBtn.disabled = false;
             submitBtnLabel.textContent = 'Tạo phụ đề ngay';
         });
-
-        // Mic Recording (60s)
-        (function initMic() {
-            const recordMicBtn = document.getElementById('recordMicBtn');
-            const recordMicLabel = document.getElementById('recordMicLabel');
-            const micTimerText = document.getElementById('micTimerText');
-            const micPreviewAudio = document.getElementById('micPreviewAudio');
-            let mediaRecorder = null;
-            let activeStream = null;
-            let chunks = [];
-            let timer = null;
-            let secs = 0;
-
-            function fmt(s) {
-                return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-            }
-            function stopUi() {
-                clearInterval(timer);
-                recordMicBtn.classList.remove('is-recording');
-                recordMicBtn.setAttribute('aria-pressed', 'false');
-                recordMicLabel.textContent = 'Ghi âm lại (Micro)';
-                if (activeStream) { activeStream.getTracks().forEach(t => t.stop()); activeStream = null; }
-            }
-
-            recordMicBtn.addEventListener('click', async () => {
-                if (mediaRecorder && mediaRecorder.state === 'recording') {
-                    mediaRecorder.stop();
-                    stopUi();
-                    return;
-                }
-                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
-                    showAlert('Trình duyệt không hỗ trợ ghi âm trực tiếp.');
-                    return;
-                }
-                clearAlert();
-                try {
-                    activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                } catch {
-                    showAlert('Không thể truy cập micro. Hãy cấp quyền Micro cho trình duyệt.');
-                    return;
-                }
-                const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
-                    .find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
-                mediaRecorder = mime ? new MediaRecorder(activeStream, { mimeType: mime }) : new MediaRecorder(activeStream);
-                chunks = [];
-                secs = 0;
-                mediaRecorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
-                mediaRecorder.onstop = () => {
-                    const mt = mediaRecorder.mimeType || 'audio/webm';
-                    const ext = mt.includes('mp4') ? 'm4a' : 'webm';
-                    const blob = new Blob(chunks, { type: mt });
-                    const file = new File([blob], `mic_${Date.now()}.${ext}`, { type: mt });
-                    const dt = new DataTransfer();
-                    dt.items.add(file);
-                    videoInput.files = dt.files;
-                    updateSelectedFile(file);
-                    micPreviewAudio.src = URL.createObjectURL(blob);
-                    micPreviewAudio.classList.add('visible');
-                    micTimerText.textContent = `Đã thu ${fmt(Math.max(1, secs))}`;
-                    stopUi();
-                };
-                mediaRecorder.start(250);
-                recordMicBtn.classList.add('is-recording');
-                recordMicBtn.setAttribute('aria-pressed', 'true');
-                recordMicLabel.textContent = 'Dừng ghi âm';
-                micTimerText.textContent = '00:00 / 01:00';
-                timer = setInterval(() => {
-                    secs += 1;
-                    micTimerText.textContent = `${fmt(secs)} / 01:00`;
-                    if (secs >= 60 && mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
-                }, 1000);
-            });
-        })();
 
         // Auth Modal Controller
         (function initAuth() {

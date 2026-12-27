@@ -4,11 +4,13 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 API_ROOT = Path(__file__).resolve().parent
@@ -26,7 +28,7 @@ if __name__ == "__main__" and VENV_PYTHON.is_file():
         )
 
 from deep_translator import GoogleTranslator, MyMemoryTranslator
-from fastapi import FastAPI
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from faster_whisper import WhisperModel
 from pydantic import BaseModel
 
@@ -195,6 +197,16 @@ class VideoRequest(BaseModel):
     video_path: str
     user_id: str | None = None
     original_filename: str | None = None
+    denoise: bool = True
+    detect_events: bool = True
+    translate: bool = True
+    normalize: bool = False
+
+
+_generation_jobs: dict[str, dict[str, Any]] = {}
+_generation_jobs_lock = threading.Lock()
+_generation_execution_lock = threading.Lock()
+_GENERATION_JOB_TTL_SEC = 3600
 
 
 class AuthRegisterRequest(BaseModel):
@@ -248,6 +260,7 @@ def root():
         "endpoints": {
             "health": "GET /health",
             "generate": "POST /generate",
+            "generate_jobs": "POST /generate/jobs, GET /generate/jobs/{job_id}",
             "admin_stats": "GET /db/admin/stats",
             "record_visit": "POST /db/analytics/visit",
         },
@@ -257,6 +270,114 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+def _validate_video_path(video_path: str) -> tuple[Path | None, str | None]:
+    uploads_dir = (WEB_ROOT / "uploads").resolve()
+    resolved_path = Path(video_path).resolve()
+    if not resolved_path.is_relative_to(uploads_dir):
+        return None, "Đường dẫn video không hợp lệ (chỉ cho phép tệp trong web-php/uploads)."
+    if not resolved_path.is_file():
+        return None, "Không tìm thấy file video"
+    return resolved_path, None
+
+
+def _update_generation_job(
+    job_id: str,
+    *,
+    progress: int | None = None,
+    stage: str | None = None,
+    status: str | None = None,
+    result: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> None:
+    with _generation_jobs_lock:
+        job = _generation_jobs.get(job_id)
+        if job is None:
+            return
+        if progress is not None:
+            job["progress"] = max(job["progress"], min(100, max(0, progress)))
+        if stage is not None:
+            job["stage"] = stage
+        if status is not None:
+            job["status"] = status
+        if result is not None:
+            job["result"] = result
+        if error is not None:
+            job["message"] = error
+
+
+def _run_generation_job(job_id: str, req: VideoRequest) -> None:
+    with _generation_execution_lock:
+        _update_generation_job(job_id, status="processing", stage="Đang khởi tạo")
+        try:
+            result = _generate_subtitle(
+                req,
+                progress_callback=lambda progress, stage: _update_generation_job(
+                    job_id, progress=progress, stage=stage
+                ),
+            )
+        except Exception as error:
+            _update_generation_job(
+                job_id, status="error", stage="Xử lý thất bại", error=str(error)
+            )
+            return
+
+    if result.get("status") != "success":
+        _update_generation_job(
+            job_id,
+            status="error",
+            stage="Xử lý thất bại",
+            error=str(result.get("message", "Không thể xử lý video.")),
+        )
+        return
+    _update_generation_job(
+        job_id,
+        status="success",
+        progress=100,
+        stage="Hoàn tất",
+        result=result,
+    )
+
+
+@app.post("/generate/jobs")
+def create_generation_job(req: VideoRequest, background_tasks: BackgroundTasks):
+    _, validation_error = _validate_video_path(req.video_path)
+    if validation_error:
+        return {"status": "error", "message": validation_error}
+
+    now = time.monotonic()
+    with _generation_jobs_lock:
+        expired_jobs = [
+            job_id
+            for job_id, job in _generation_jobs.items()
+            if job["status"] in {"success", "error"}
+            and now - job["created_at"] > _GENERATION_JOB_TTL_SEC
+        ]
+        for job_id in expired_jobs:
+            del _generation_jobs[job_id]
+
+        job_id = uuid.uuid4().hex
+        _generation_jobs[job_id] = {
+            "status": "queued",
+            "progress": 0,
+            "stage": "Đang chờ xử lý",
+            "created_at": now,
+        }
+
+    background_tasks.add_task(_run_generation_job, job_id, req)
+    return {"status": "queued", "job_id": job_id}
+
+
+@app.get("/generate/jobs/{job_id}")
+def get_generation_job(job_id: str):
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình.")
+    with _generation_jobs_lock:
+        job = _generation_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Tiến trình không tồn tại hoặc đã hết hạn.")
+        return {key: value for key, value in job.items() if key != "created_at"}
 
 
 def get_model() -> WhisperModel:
@@ -340,39 +461,54 @@ def translate_to_vietnamese(
 
 @app.post("/generate")
 def generate_subtitle(req: VideoRequest):
-    uploads_dir = (WEB_ROOT / "uploads").resolve()
-    video_path = Path(req.video_path).resolve()
+    return _generate_subtitle(req)
 
-    if not video_path.is_relative_to(uploads_dir):
-        return {
-            "status": "error",
-            "message": "Đường dẫn video không hợp lệ (chỉ cho phép tệp trong web-php/uploads).",
-        }
 
-    if not video_path.is_file():
-        return {"status": "error", "message": "Không tìm thấy file video"}
+def _generate_subtitle(
+    req: VideoRequest,
+    progress_callback: Callable[[int, str], None] | None = None,
+):
+    video_path, validation_error = _validate_video_path(req.video_path)
+    if validation_error or video_path is None:
+        return {"status": "error", "message": validation_error or "Đường dẫn video không hợp lệ."}
 
     started_at = time.perf_counter()
     clean_wav: Path | None = None
+    last_progress = 0
+
+    def report_progress(progress: int, stage: str) -> None:
+        nonlocal last_progress
+        last_progress = max(last_progress, min(100, max(0, progress)))
+        if progress_callback:
+            progress_callback(last_progress, stage)
+
     try:
-        # Áp dụng mặc định toàn bộ tính năng tối ưu:
-        # 1. Lọc tạp âm nền nhẹ 16kHz mono bằng FFmpeg (nếu khả dụng)
-        clean_wav = extract_fast_audio_wav(video_path, denoise=True, fast_mode=True)
+        report_progress(3, "Chuẩn bị tệp âm thanh")
+        if req.denoise:
+            report_progress(8, "Đang khử nhiễu âm thanh")
+            clean_wav = extract_fast_audio_wav(video_path, denoise=True, fast_mode=True)
         audio_input: Path = clean_wav if clean_wav is not None else video_path
 
-        # 2. Gọi mô-đun musicAndAnimal.py (Faster-Whisper + VAD chặt + condition_on_previous_text=False + no_speech_threshold=0.7)
+        report_progress(22, "Đang nhận diện giọng nói")
+
+        def _report_transcription_progress(fraction: float) -> None:
+            bounded_fraction = min(1.0, max(0.0, fraction))
+            report_progress(22 + int(bounded_fraction * 42), "Đang nhận diện giọng nói")
+
         audio_segments, detected_lang, duration_sec = detect_music_and_animal(
             get_model(),
             audio_input,
             beam_size=2,
-            detect_gaps=True,
-            replace_speech_with_music_when_noisy=True,
+            detect_gaps=req.detect_events,
+            replace_speech_with_music_when_noisy=req.detect_events,
+            detect_events=req.detect_events,
+            on_transcribe_progress=_report_transcription_progress,
         )
 
         if duration_sec <= 0.0:
             duration_sec = probe_audio_duration(video_path)
 
-        # 3. Chuẩn hóa văn bản lời thoại, lọc câu ảo giác, giữ nguyên nhãn ♪ [Âm nhạc] ♪ / [Tiếng động vật]
+        report_progress(66, "Đang phân tích lời thoại")
         cleaned_cues = []
         detected_langs_set: set[str] = set()
         if detected_lang and detected_lang != "auto":
@@ -393,22 +529,30 @@ def generate_subtitle(req: VideoRequest):
                 final_texts.append(txt)
                 continue
 
-            norm_txt = normalize_fast_or_slurred_text(txt)
+            norm_txt = normalize_fast_or_slurred_text(txt) if req.normalize else txt
             if not norm_txt:
                 continue
 
-            seg_lang = detect_segment_language(norm_txt, default_lang=detected_lang)
+            seg_lang = (
+                detect_segment_language(norm_txt, default_lang=detected_lang)
+                if req.translate
+                else detected_lang
+            )
             if seg_lang and seg_lang != "auto":
                 detected_langs_set.add(seg_lang)
 
             idx = len(cleaned_cues)
             cleaned_cues.append(seg)
             final_texts.append(norm_txt)
-            if needs_vietnamese_translation(norm_txt, seg_lang):
-                translate_jobs.append((idx, prepare_text_for_en_vi_translation(norm_txt), seg_lang))
+            if req.translate and needs_vietnamese_translation(norm_txt, seg_lang):
+                translation_text = (
+                    prepare_text_for_en_vi_translation(norm_txt) if req.normalize else norm_txt
+                )
+                translate_jobs.append((idx, translation_text, seg_lang))
 
-        # 4. Dịch gộp lô đa luồng có bộ nhớ đệm LRU + fallback an toàn
+        report_progress(68, "Đang chuẩn bị phụ đề")
         if translate_jobs:
+            report_progress(70, "Đang dịch phụ đề sang tiếng Việt")
             base_google = GoogleTranslator(source="auto", target="vi")
 
             def _batch_translate_fn(batch_text: str, lang: str) -> str:
@@ -420,14 +564,21 @@ def generate_subtitle(req: VideoRequest):
                 batch_size=8,
                 max_workers=4,
                 max_batch_chars=450,
+                progress_callback=lambda fraction: report_progress(
+                    70 + int(fraction * 18), "Đang dịch phụ đề sang tiếng Việt"
+                ),
             )
             for idx, orig_txt, seg_lang in translate_jobs:
                 candidate = translated_map.get(idx, orig_txt)
                 if needs_retry_translation(orig_txt, candidate, source_lang=seg_lang):
-                    candidate = translate_to_vietnamese(orig_txt, seg_lang, google_translator=base_google)
+                    candidate = (
+                        translate_to_vietnamese(orig_txt, seg_lang, google_translator=base_google)
+                        if req.normalize
+                        else _translate_single_raw(orig_txt, seg_lang, google_translator=base_google)
+                    )
                 final_texts[idx] = polish_vietnamese_subtitle(candidate)
 
-        # 5. Xuất đồng bộ .SRT và .TXT chuẩn UTF-8 không BOM
+        report_progress(90, "Đang lưu tệp phụ đề")
         srt_path = video_path.with_suffix(".srt")
         txt_path = video_path.with_suffix(".txt")
         srt_blocks: list[str] = []
@@ -455,7 +606,7 @@ def generate_subtitle(req: VideoRequest):
         elapsed_sec = round(time.perf_counter() - started_at, 2)
         langs_summary = ",".join(sorted(detected_langs_set)) or detected_lang or "auto"
 
-        # 6. Lưu thông tin video + thời lượng phục vụ thống kê Admin
+        report_progress(96, "Đang hoàn tất dữ liệu")
         try:
             subtitle_db.save_generated_project(
                 video_code=video_path.stem,
@@ -480,6 +631,7 @@ def generate_subtitle(req: VideoRequest):
         if clean_wav is not None:
             clean_wav.unlink(missing_ok=True)
 
+    report_progress(100, "Hoàn tất")
     return {
         "status": "success",
         "language": detected_lang,

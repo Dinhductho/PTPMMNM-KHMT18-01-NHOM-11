@@ -17,7 +17,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
 BATCH_SEPARATOR = "\n ||| \n"
@@ -136,6 +136,7 @@ def translate_batch_fast(
     batch_size: int = 8,
     max_workers: int = 4,
     max_batch_chars: int = 450,
+    progress_callback: Callable[[float], None] | None = None,
 ) -> dict[int, str]:
     """Dịch nhanh danh sách (index, text, source_lang) sang tiếng Việt:
 
@@ -237,10 +238,19 @@ def translate_batch_fast(
 
     workers = min(safe_max_workers, len(batches))
     if workers <= 1:
-        batch_outputs = [_process_batch(b) for b in batches]
+        batch_outputs = []
+        for index, batch in enumerate(batches, start=1):
+            batch_outputs.append(_process_batch(batch))
+            if progress_callback:
+                progress_callback(index / len(batches))
     else:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            batch_outputs = list(pool.map(_process_batch, batches))
+            futures = [pool.submit(_process_batch, batch) for batch in batches]
+            batch_outputs = []
+            for index, future in enumerate(as_completed(futures), start=1):
+                batch_outputs.append(future.result())
+                if progress_callback:
+                    progress_callback(index / len(batches))
 
     for lang, text_translations in batch_outputs:
         lang_bucket = pending_by_lang[lang]

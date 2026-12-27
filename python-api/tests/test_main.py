@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import db as subtitle_db
 import main
 import musicAndAnimal
+from fastapi import BackgroundTasks
 from multilingual_noise import detect_segment_language, needs_vietnamese_translation
 from speech_accuracy_events import normalize_fast_or_slurred_text, refine_and_split_segments
 from speed_optimizer import (
@@ -21,6 +22,13 @@ class SubtitleApiTests(unittest.TestCase):
     def setUp(self):
         clear_translation_cache()
 
+    def test_video_request_exposes_independent_processing_options(self):
+        request = main.VideoRequest(video_path="video.mp4")
+        self.assertTrue(request.denoise)
+        self.assertTrue(request.detect_events)
+        self.assertTrue(request.translate)
+        self.assertFalse(request.normalize)
+
     def test_format_time_handles_ieee754_float_rounding(self):
         self.assertEqual(main.format_time(0.0), "00:00:00,000")
         self.assertEqual(main.format_time(2.505), "00:00:02,505")
@@ -34,6 +42,126 @@ class SubtitleApiTests(unittest.TestCase):
             result = main.generate_subtitle(main.VideoRequest(video_path=str(outside_video)))
             self.assertEqual(result["status"], "error")
             self.assertIn("không hợp lệ", result["message"].lower())
+
+    @patch("main.subtitle_db.save_generated_project")
+    @patch("main.translate_batch_fast")
+    @patch("main.detect_music_and_animal")
+    @patch("main.get_model")
+    @patch("main.extract_fast_audio_wav")
+    def test_generate_skips_disabled_processing_layers(
+        self, mock_extract, mock_get_model, mock_detect, mock_translate, _mock_save_db
+    ):
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        test_video = uploads_dir / "vid_tdd_processing_options.mp4"
+        test_srt = test_video.with_suffix(".srt")
+        test_txt = test_video.with_suffix(".txt")
+        test_video.write_bytes(b"fake-mp4-data")
+        original_text = "uh hello hello"
+        mock_detect.return_value = (
+            [SimpleNamespace(start=0.0, end=2.0, text=original_text, is_event=False, event_type="speech")],
+            "en",
+            2.0,
+        )
+
+        try:
+            result = main.generate_subtitle(
+                main.VideoRequest(
+                    video_path=str(test_video),
+                    denoise=False,
+                    detect_events=False,
+                    translate=False,
+                    normalize=False,
+                )
+            )
+            self.assertEqual(result["status"], "success")
+            mock_extract.assert_not_called()
+            mock_detect.assert_called_once()
+            self.assertFalse(mock_detect.call_args.kwargs["detect_events"])
+            self.assertFalse(mock_detect.call_args.kwargs["detect_gaps"])
+            mock_translate.assert_not_called()
+            self.assertIn(original_text, test_srt.read_text(encoding="utf-8"))
+        finally:
+            test_video.unlink(missing_ok=True)
+            test_srt.unlink(missing_ok=True)
+            test_txt.unlink(missing_ok=True)
+
+    @patch("main.subtitle_db.save_generated_project")
+    @patch("main.GoogleTranslator")
+    @patch("main.translate_batch_fast", return_value={0: "Xin chào"})
+    @patch("main.detect_music_and_animal")
+    @patch("main.get_model")
+    @patch("main.extract_fast_audio_wav")
+    def test_translation_does_not_run_optional_speech_normalization(
+        self, _mock_extract, _mock_get_model, mock_detect, mock_translate, _mock_google, _mock_save
+    ):
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        test_video = uploads_dir / "vid_tdd_translation_without_normalization.mp4"
+        test_video.write_bytes(b"fake-mp4-data")
+        mock_detect.return_value = (
+            [
+                SimpleNamespace(
+                    start=0.0,
+                    end=2.0,
+                    text=" uh hello hello ",
+                    is_event=False,
+                    event_type="speech",
+                )
+            ],
+            "en",
+            2.0,
+        )
+
+        try:
+            result = main._generate_subtitle(
+                main.VideoRequest(
+                    video_path=str(test_video),
+                    denoise=False,
+                    detect_events=False,
+                    translate=True,
+                    normalize=False,
+                )
+            )
+            self.assertEqual(result["status"], "success")
+            translation_jobs = mock_translate.call_args.args[0]
+            self.assertEqual(translation_jobs[0][1], "uh hello hello")
+            self.assertIn("Xin chào", test_video.with_suffix(".srt").read_text(encoding="utf-8"))
+        finally:
+            test_video.unlink(missing_ok=True)
+            test_video.with_suffix(".srt").unlink(missing_ok=True)
+            test_video.with_suffix(".txt").unlink(missing_ok=True)
+
+    def test_generation_job_reports_progress_and_result(self):
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        test_video = uploads_dir / "vid_tdd_generation_job.mp4"
+        test_video.write_bytes(b"fake-mp4-data")
+        background_tasks = BackgroundTasks()
+
+        def finish_generation(_request, progress_callback):
+            progress_callback(47, "Đang nhận diện giọng nói")
+            return {"status": "success", "elapsed_sec": 1.0}
+
+        try:
+            with patch("main._generate_subtitle", side_effect=finish_generation):
+                queued = main.create_generation_job(
+                    main.VideoRequest(video_path=str(test_video)), background_tasks
+                )
+                self.assertEqual(queued["status"], "queued")
+                queued_state = main.get_generation_job(queued["job_id"])
+                self.assertEqual(queued_state["progress"], 0)
+
+                task = background_tasks.tasks[0]
+                task.func(*task.args, **task.kwargs)
+
+            completed = main.get_generation_job(queued["job_id"])
+            self.assertEqual(completed["status"], "success")
+            self.assertEqual(completed["progress"], 100)
+            self.assertEqual(completed["stage"], "Hoàn tất")
+            self.assertEqual(completed["result"]["status"], "success")
+        finally:
+            test_video.unlink(missing_ok=True)
 
     def test_music_and_animal_uses_exact_vad_config(self):
         kwargs = musicAndAnimal.get_vad_transcribe_kwargs()
@@ -86,6 +214,28 @@ class SubtitleApiTests(unittest.TestCase):
         self.assertEqual(segs[1].text, "♪ [Âm nhạc] ♪")
         self.assertEqual(segs[2].text, "[Tiếng động vật: Tiếng chó sủa]")
 
+    @patch("musicAndAnimal._decode_pcm_mono_16k")
+    def test_detect_music_and_animal_can_skip_optional_event_analysis(self, mock_decode):
+        mock_model = MagicMock()
+        mock_model.transcribe.return_value = (
+            [SimpleNamespace(start=0.0, end=2.0, text="Hello there", no_speech_prob=0.05)],
+            SimpleNamespace(language="en", duration=2.0),
+        )
+        progress = []
+
+        segments, _, _ = musicAndAnimal.detect_music_and_animal(
+            mock_model,
+            "fake_audio.wav",
+            detect_events=False,
+            on_transcribe_progress=progress.append,
+        )
+
+        self.assertEqual(segments[0].text, "Hello there")
+        self.assertFalse(segments[0].is_event)
+        mock_decode.assert_not_called()
+        self.assertEqual(progress[-1], 1.0)
+        self.assertEqual(progress, sorted(progress))
+
     def test_fast_and_slurred_speech_normalization(self):
         self.assertEqual(
             normalize_fast_or_slurred_text("uh um hello hello everyone , welcome"),
@@ -118,10 +268,13 @@ class SubtitleApiTests(unittest.TestCase):
         self.assertEqual(get_optimal_cpu_workers(logical_cores=6), (6, 2))
         self.assertEqual(get_optimal_cpu_workers(logical_cores=16), (8, 2))
         items = [(0, "Hello world", "en"), (2, "Bonjour merci", "fr"), (5, "Hello world", "en")]
+        batch_progress = []
         out = translate_batch_fast(
             items,
             lambda txt, lang: " ||| ".join(f"[VI:{lang}] {p.strip()}" for p in txt.split("|||")),
+            progress_callback=batch_progress.append,
         )
+        self.assertEqual(batch_progress[-1], 1.0)
         self.assertEqual(out[0], "[VI:en] Hello world")
         self.assertEqual(out[5], "[VI:en] Hello world")
         self.assertEqual(out[2], "[VI:fr] Bonjour merci")
@@ -163,11 +316,18 @@ class SubtitleApiTests(unittest.TestCase):
         test_video.write_bytes(b"fake-mp4-data")
 
         try:
+            progress = []
             with patch("main.translate_via_google_json_endpoints", return_value=None), patch(
                 "main.subtitle_db.save_generated_project"
             ) as mock_save_db:
-                res = main.generate_subtitle(main.VideoRequest(video_path=str(test_video)))
+                res = main._generate_subtitle(
+                    main.VideoRequest(video_path=str(test_video)),
+                    progress_callback=lambda percent, stage: progress.append((percent, stage)),
+                )
             self.assertEqual(res["status"], "success")
+            _mock_extract.assert_called_once_with(test_video, denoise=True, fast_mode=True)
+            self.assertEqual(progress[-1][0], 100)
+            self.assertEqual(progress, sorted(progress, key=lambda update: update[0]))
             self.assertEqual(res["duration_sec"], 9.0)
             srt_text = test_srt.read_text(encoding="utf-8")
             self.assertIn("00:00:00,000 --> 00:00:02,505", srt_text)

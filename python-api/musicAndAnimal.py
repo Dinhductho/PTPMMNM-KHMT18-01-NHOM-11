@@ -19,7 +19,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 MUSIC_LABEL = "♪ [Âm nhạc] ♪"
 ANIMAL_DEFAULT_LABEL = "[Tiếng động vật]"
@@ -301,6 +301,8 @@ def detect_music_and_animal(
     beam_size: int = 2,
     detect_gaps: bool = True,
     replace_speech_with_music_when_noisy: bool = True,
+    detect_events: bool = True,
+    on_transcribe_progress: Callable[[float], None] | None = None,
     extra_whisper_kwargs: dict[str, Any] | None = None,
 ) -> tuple[list[AudioSegment], str, float]:
     """Hàm chính gọi từ main.py để xử lý âm thanh có nhạc nền / tiếng động vật.
@@ -327,12 +329,19 @@ def detect_music_and_animal(
         whisper_kwargs["language"] = source_lang
 
     raw_segments_iter, info = model.transcribe(str(audio_path), **whisper_kwargs)
-    raw_segments = list(raw_segments_iter)
     detected_lang = str(getattr(info, "language", None) or "auto")
     total_duration = float(getattr(info, "duration", 0.0) or 0.0)
+    raw_segments = []
+    for raw_segment in raw_segments_iter:
+        raw_segments.append(raw_segment)
+        if on_transcribe_progress and total_duration > 0:
+            segment_end = float(getattr(raw_segment, "end", 0.0) or 0.0)
+            on_transcribe_progress(min(0.99, max(0.0, segment_end / total_duration)))
+    if on_transcribe_progress:
+        on_transcribe_progress(1.0)
 
     pcm_data: Any | None = None
-    if detect_gaps or replace_speech_with_music_when_noisy:
+    if detect_events and (detect_gaps or replace_speech_with_music_when_noisy):
         pcm_data, decoded_dur = _decode_pcm_mono_16k(audio_path)
         if decoded_dur > total_duration:
             total_duration = decoded_dur
@@ -345,6 +354,12 @@ def detect_music_and_animal(
         no_speech_prob = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
 
         if not raw_text:
+            continue
+
+        if not detect_events:
+            processed.append(
+                AudioSegment(start=start, end=end, text=raw_text, is_event=False, event_type="speech")
+            )
             continue
 
         classified = classify_music_or_animal(raw_text, no_speech_prob=no_speech_prob)
@@ -372,7 +387,7 @@ def detect_music_and_animal(
             AudioSegment(start=start, end=end, text=raw_text, is_event=False, event_type="speech")
         )
 
-    if detect_gaps:
+    if detect_events and detect_gaps:
         processed = fill_music_and_animal_gaps(
             audio_path,
             processed,
