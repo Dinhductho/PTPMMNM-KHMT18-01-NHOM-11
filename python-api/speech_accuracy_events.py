@@ -65,30 +65,7 @@ def get_accurate_whisper_kwargs() -> dict[str, Any]:
 
 
 def classify_audio_event(raw_text: str, no_speech_prob: float = 0.0) -> str | None:
-    """Nhan dien the su kien am thanh thuc su; KHONG nuot loi bai hat tieng Anh thanh [Am nhac] hay [Tieng dong vat]."""
-    cleaned = raw_text.strip()
-    if not cleaned:
-        return None
-
-    is_bracketed = bool(BRACKETED_TAG_RE.match(cleaned))
-    if is_bracketed or PURE_ANIMAL_ONOMATOPOEIA_RE.match(cleaned):
-        for pattern, label in ANIMAL_MAP:
-            if pattern.search(cleaned):
-                return label
-
-    if "♪" in cleaned or "♫" in cleaned or "♬" in cleaned:
-        inner = cleaned.strip(MUSIC_WRAPPER_CHARS).strip()
-        if not inner or MUSIC_ONLY_PATTERNS.fullmatch(inner):
-            return "♪ [Âm nhạc] ♪"
-        # Ben trong la loi bai hat co chu that -> tra None de giu lai va dich sang tieng Viet!
-        return None
-
-    if MUSIC_ONLY_PATTERNS.fullmatch(cleaned):
-        return "♪ [Âm nhạc] ♪"
-
-    if no_speech_prob >= 0.78 and re.fullmatch(r"(la|na|oh|ooh|hmm|mm)[\s,!-]*((la|na|oh|ooh|hmm|mm)[\s,!-]*)*", cleaned, re.IGNORECASE):
-        return "♪ [Âm nhạc] ♪"
-
+    """Đã tắt nhận diện âm nhạc & tiếng động vật: chỉ giữ tiếng người nói."""
     return None
 
 
@@ -109,18 +86,7 @@ def refine_and_split_segments(
 
     for seg in segments:
         raw_text = getattr(seg, "text", "").strip()
-        no_speech_prob = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
-
-        event_label = classify_audio_event(raw_text, no_speech_prob)
-        if event_label:
-            refined.append(
-                RefinedCue(
-                    start=float(seg.start),
-                    end=max(float(seg.end), float(seg.start) + 0.5),
-                    text=event_label,
-                    is_audio_event=True,
-                )
-            )
+        if MUSIC_ONLY_PATTERNS.fullmatch(raw_text) or PURE_ANIMAL_ONOMATOPOEIA_RE.fullmatch(raw_text):
             continue
 
         is_lyric_cue = ("♪" in raw_text or "♫" in raw_text or "♬" in raw_text)
@@ -193,97 +159,8 @@ def refine_and_split_segments(
 def detect_acoustic_events_in_gaps(
     audio_or_video_path: str, existing_cues: list[RefinedCue], total_duration: float = 0.0
 ) -> list[RefinedCue]:
-    """Phat hien doan nhac nen / tieng dong vat trong khoang khong co loi thoai bang phan tich pho nang luong."""
-    try:
-        import av
-        import numpy as np
-    except Exception:
-        return existing_cues
-
-    try:
-        container = av.open(audio_or_video_path)
-        audio_streams = [s for s in container.streams if s.type == "audio"]
-        if not audio_streams:
-            container.close()
-            return existing_cues
-
-        resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
-        samples_list = []
-        for frame in container.decode(audio_streams[0]):
-            for rframe in resampler.resample(frame):
-                arr = rframe.to_ndarray().reshape(-1)
-                samples_list.append(arr)
-        container.close()
-        if not samples_list:
-            return existing_cues
-
-        pcm = np.concatenate(samples_list).astype(np.float32) / 32768.0
-    except Exception:
-        return existing_cues
-
-    sr = 16000
-    total_sec = len(pcm) / sr
-    if total_sec < 1.5:
-        return existing_cues
-
-    # Tim cac khoang trong >= 2.0 giay giua cac cau thoai ma co nang luong am thanh cao
-    sorted_cues = sorted(existing_cues, key=lambda c: c.start)
-    gaps: list[tuple[float, float]] = []
-    cursor = 0.0
-    for cue in sorted_cues:
-        if cue.start - cursor >= 2.0:
-            gaps.append((cursor, cue.start))
-        cursor = max(cursor, cue.end)
-    if total_sec - cursor >= 2.0:
-        gaps.append((cursor, total_sec))
-
-    added_events: list[RefinedCue] = []
-    has_lyrics_in_track = any(
-        (not c.is_audio_event) or getattr(c, "is_lyric", False) or ("Âm nhạc" in c.text)
-        for c in existing_cues
-    )
-
-    for g_start, g_end in gaps:
-        s_idx = int(g_start * sr)
-        e_idx = min(len(pcm), int(g_end * sr))
-        segment_pcm = pcm[s_idx:e_idx]
-        rms = float(np.sqrt(np.mean(segment_pcm ** 2)))
-        if rms < 0.025:
-            continue  # Khoang im lang thuc su
-
-        # Phan biet nhac / hat lien tuc vs tieng sua/keu roi rac:
-        # Chi gan [Tieng dong vat] khi la xung dot ngot cuc nhon va thua thot (active_ratio <= 0.35, peak_ratio >= 3.2),
-        # tuyet doi KHONG gan nham [Tieng dong vat] cho nen nhac/trong/giong hat!
-        win = sr // 4  # 250ms
-        n_wins = max(1, len(segment_pcm) // win)
-        energies = np.array([
-            float(np.sqrt(np.mean(segment_pcm[i * win : (i + 1) * win] ** 2)))
-            for i in range(n_wins)
-        ])
-        mean_e = float(np.mean(energies))
-        peak_ratio = float(np.max(energies)) / (mean_e + 1e-6)
-        active_ratio = float(np.mean(energies > max(rms * 0.45, 0.018)))
-        gap_dur = g_end - g_start
-
-        if (not has_lyrics_in_track) and gap_dur <= 6.0 and peak_ratio >= 3.4 and active_ratio <= 0.35:
-            label = "[Tiếng động vật]"
-        else:
-            label = "♪ [Âm nhạc] ♪"
-
-        added_events.append(
-            RefinedCue(
-                start=round(g_start + 0.1, 3),
-                end=round(g_end - 0.1, 3),
-                text=label,
-                is_audio_event=True,
-            )
-        )
-
-    if not added_events:
-        return existing_cues
-
-    merged = sorted([*existing_cues, *added_events], key=lambda c: c.start)
-    return merged
+    """Đã tắt chèn nhãn âm nhạc / tiếng động vật: trả nguyên danh sách câu thoại người nói."""
+    return existing_cues
 
 
 def find_vocal_music_gaps(

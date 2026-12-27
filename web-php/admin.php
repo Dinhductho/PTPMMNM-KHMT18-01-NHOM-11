@@ -474,8 +474,6 @@ function fmt_datetime_vi(?string $iso): string
                                     <th>Độ dài</th>
                                     <th>Ngôn ngữ</th>
                                     <th>Số dòng</th>
-                                    <th>♪ Nhạc</th>
-                                    <th>Động vật</th>
                                     <th>Xử lý (giây)</th>
                                     <th>Thời gian</th>
                                 </tr>
@@ -487,8 +485,6 @@ function fmt_datetime_vi(?string $iso): string
                                         <td class="mono"><?= htmlspecialchars(fmt_duration_vi((float) ($v['duration_sec'] ?? 0)), ENT_QUOTES, 'UTF-8') ?></td>
                                         <td class="mono"><?= htmlspecialchars((string) $v['detected_languages'], ENT_QUOTES, 'UTF-8') ?></td>
                                         <td class="mono"><?= (int) $v['cue_count'] ?></td>
-                                        <td class="mono"><?= (int) $v['music_event_count'] ?></td>
-                                        <td class="mono"><?= (int) $v['animal_event_count'] ?></td>
                                         <td class="mono"><?= number_format((float) $v['processing_time_sec'], 2) ?>s</td>
                                         <td class="mono"><?= htmlspecialchars(fmt_datetime_vi((string) ($v['created_at'] ?? '')), ENT_QUOTES, 'UTF-8') ?></td>
                                     </tr>

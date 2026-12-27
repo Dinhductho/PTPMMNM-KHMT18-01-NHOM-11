@@ -1,37 +1,37 @@
-/* Liquid Glass Design Layer — Refractive Translucent Surfaces over Flow Field + Fluid Ink */
+/* Crystal-Clear Liquid Glass Design Layer — Ultra-Translucent Glass over Flow Field + Subtle Mouse Ink */
 :root {
     --lg-fill: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.14) 0%,
-        rgba(255, 255, 255, 0.04) 45%,
-        rgba(255, 255, 255, 0.09) 100%
+        rgba(255, 255, 255, 0.085) 0%,
+        rgba(255, 255, 255, 0.015) 48%,
+        rgba(255, 255, 255, 0.045) 100%
     );
     --lg-fill-deep: linear-gradient(
         145deg,
-        rgba(255, 255, 255, 0.11) 0%,
-        rgba(12, 12, 16, 0.42) 48%,
-        rgba(255, 255, 255, 0.07) 100%
+        rgba(255, 255, 255, 0.065) 0%,
+        rgba(10, 10, 14, 0.16) 50%,
+        rgba(255, 255, 255, 0.03) 100%
     );
     --lg-fill-pill: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.18) 0%,
-        rgba(255, 255, 255, 0.06) 55%,
-        rgba(255, 255, 255, 0.12) 100%
+        rgba(255, 255, 255, 0.10) 0%,
+        rgba(255, 255, 255, 0.025) 52%,
+        rgba(255, 255, 255, 0.055) 100%
     );
-    --lg-border: rgba(255, 255, 255, 0.24);
-    --lg-border-strong: rgba(255, 255, 255, 0.36);
-    --lg-blur: blur(22px) saturate(185%);
-    --lg-blur-heavy: blur(28px) saturate(200%);
+    --lg-border: rgba(255, 255, 255, 0.22);
+    --lg-border-strong: rgba(255, 255, 255, 0.34);
+    --lg-blur: blur(14px) saturate(165%);
+    --lg-blur-heavy: blur(20px) saturate(175%);
     --lg-rim:
-        inset 0 1px 0 rgba(255, 255, 255, 0.42),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.10),
-        inset 1px 0 0 rgba(255, 255, 255, 0.16),
-        inset -1px 0 0 rgba(255, 255, 255, 0.06);
-    --lg-shadow: 0 20px 54px rgba(0, 0, 0, 0.42), var(--lg-rim);
-    --lg-shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.28), var(--lg-rim);
+        inset 0 1px 0 rgba(255, 255, 255, 0.36),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+        inset 1px 0 0 rgba(255, 255, 255, 0.14),
+        inset -1px 0 0 rgba(255, 255, 255, 0.05);
+    --lg-shadow: 0 16px 42px rgba(0, 0, 0, 0.30), var(--lg-rim);
+    --lg-shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.22), var(--lg-rim);
 }
 
-/* Interactive transparent Fluid Ink overlay sitting cleanly between Flow Field and UI */
+/* Compact, subtle mouse-only WebGL Fluid Ink overlay */
 .fluid-ink-overlay {
     position: fixed;
     inset: 0;
@@ -42,23 +42,23 @@
     display: block;
     background: transparent !important;
     mix-blend-mode: screen;
-    opacity: 0.92;
+    opacity: 0.6;
 }
 
-/* Keep scrim gentle so Flow Field (amber/gold/coral) and mouse ink swirls stay vibrant */
+/* Ultra-light scrim so Flow Field trails shimmer cleanly right behind transparent glass */
 .fluid-scrim,
 .bg-video-scrim {
     z-index: 1 !important;
     background: radial-gradient(
         115% 95% at 50% 46%,
-        rgba(10, 10, 10, 0.34) 0%,
-        rgba(10, 10, 10, 0.24) 30%,
-        rgba(10, 10, 10, 0.12) 60%,
-        rgba(10, 10, 10, 0.02) 100%
+        rgba(10, 10, 10, 0.24) 0%,
+        rgba(10, 10, 10, 0.15) 32%,
+        rgba(10, 10, 10, 0.06) 62%,
+        rgba(10, 10, 10, 0.0) 100%
     ) !important;
 }
 
-/* Liquid Glass Main Panels */
+/* Crystal-Clear Liquid Glass Main Panels */
 .nav-center-pill,
 .hero-badge,
 .glass-bar,
@@ -79,7 +79,7 @@
     box-shadow: var(--lg-shadow) !important;
 }
 
-/* Lighter translucent glass for floating pills & badges */
+/* Airy glass pills & floating bars */
 .nav-center-pill,
 .hero-badge,
 .glass-bar,
@@ -91,7 +91,7 @@
     box-shadow: var(--lg-shadow-soft) !important;
 }
 
-/* Subtle glass rim highlight on secondary buttons (no pseudo-element conflict with flowstate-buttons.css) */
+/* Translucent glass secondary buttons */
 .glass-btn,
 .back-link,
 .btn-save,
@@ -100,37 +100,42 @@
 .btn-ghost,
 .style-mini-btn {
     background: var(--lg-fill) !important;
-    backdrop-filter: blur(18px) saturate(180%) !important;
-    -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+    backdrop-filter: blur(12px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(160%) !important;
     border-color: var(--lg-border) !important;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), var(--lg-rim) !important;
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.18), var(--lg-rim) !important;
 }
 
 /* Elevated White Liquid Glass Primary CTA pills */
 .pill-btn,
 .btn-export {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(235, 238, 248, 0.92) 100%) !important;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(238, 241, 250, 0.88) 100%) !important;
     color: #1f2026 !important;
     box-shadow:
-        0 8px 26px rgba(0, 0, 0, 0.28),
+        0 8px 24px rgba(0, 0, 0, 0.24),
         inset 0 1px 0 rgba(255, 255, 255, 1),
         inset 0 -1px 0 rgba(0, 0, 0, 0.08) !important;
 }
 
-/* Heavy frost on modal overlays */
+/* Translucent modal overlay (clearer glass while preserving form legibility) */
+.modal-backdrop {
+    background: rgba(4, 5, 12, 0.46) !important;
+    backdrop-filter: blur(6px) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+}
 .modal-dialog {
     background: linear-gradient(
         145deg,
-        rgba(255, 255, 255, 0.14) 0%,
-        rgba(12, 14, 24, 0.62) 50%,
-        rgba(255, 255, 255, 0.08) 100%
+        rgba(255, 255, 255, 0.11) 0%,
+        rgba(10, 12, 20, 0.38) 50%,
+        rgba(255, 255, 255, 0.05) 100%
     ) !important;
     backdrop-filter: var(--lg-blur-heavy) !important;
     -webkit-backdrop-filter: var(--lg-blur-heavy) !important;
     border-color: var(--lg-border-strong) !important;
 }
 
-/* Soft refractive sheen stripe across large glass containers */
+/* Soft glass specular sheen stripe across containers */
 .video-panel,
 .style-panel,
 .editor-panel,
@@ -156,10 +161,10 @@
     border-radius: inherit;
     background: linear-gradient(
         125deg,
-        rgba(255, 255, 255, 0.18) 0%,
-        rgba(255, 255, 255, 0.04) 24%,
-        transparent 50%,
-        rgba(255, 255, 255, 0.05) 100%
+        rgba(255, 255, 255, 0.13) 0%,
+        rgba(255, 255, 255, 0.03) 22%,
+        transparent 48%,
+        rgba(255, 255, 255, 0.035) 100%
     );
     z-index: 0;
 }
@@ -175,15 +180,15 @@
     z-index: 1;
 }
 
-/* Glass lift on feature cards & cue cards */
+/* Airy hover sheen on feature cards & cue cards */
 .feat-card:hover,
 .sub-item:hover {
     border-color: var(--lg-border-strong) !important;
     background: linear-gradient(
         145deg,
-        rgba(255, 255, 255, 0.16) 0%,
-        rgba(18, 18, 24, 0.44) 55%,
-        rgba(255, 255, 255, 0.10) 100%
+        rgba(255, 255, 255, 0.11) 0%,
+        rgba(14, 14, 20, 0.22) 55%,
+        rgba(255, 255, 255, 0.06) 100%
     ) !important;
 }
 
@@ -193,41 +198,52 @@
 .sub-item.active-cue {
     border-color: rgba(212, 165, 116, 0.72) !important;
     box-shadow:
-        0 0 0 1px rgba(212, 165, 116, 0.35),
-        0 14px 36px rgba(0, 0, 0, 0.36),
+        0 0 0 1px rgba(212, 165, 116, 0.32),
+        0 12px 30px rgba(0, 0, 0, 0.28),
         var(--lg-rim) !important;
 }
 
-/* Translucent Liquid Glass inputs inside editor & modals */
+/* Ultra-clear Liquid Glass inputs inside editor & modals */
 .search-box,
 .time-input,
 .text-input,
 .glass-input {
-    background: rgba(10, 10, 14, 0.36) !important;
-    backdrop-filter: blur(12px) saturate(160%);
-    -webkit-backdrop-filter: blur(12px) saturate(160%);
-    border-color: rgba(255, 255, 255, 0.2) !important;
+    background: rgba(10, 10, 14, 0.18) !important;
+    backdrop-filter: blur(10px) saturate(150%);
+    -webkit-backdrop-filter: blur(10px) saturate(150%);
+    border-color: rgba(255, 255, 255, 0.18) !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 .search-box:focus-visible,
 .time-input:focus-visible,
 .text-input:focus-visible,
 .glass-input:focus {
-    background: rgba(10, 10, 14, 0.52) !important;
-    border-color: rgba(255, 255, 255, 0.48) !important;
+    background: rgba(10, 10, 14, 0.34) !important;
+    border-color: rgba(255, 255, 255, 0.44) !important;
 }
 
-/* Preserve full readability of subtitle preview box */
+/* Crisp text readability over ultra-transparent glass */
+.hero-heading,
+.hero-subline,
+.feat-card h2,
+.feat-card p,
+.style-panel-title,
+.brand h1,
+.brand-link {
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.48);
+}
+
+/* Translucent subtitle preview stage */
 .style-preview-stage {
     background: linear-gradient(
         135deg,
-        rgba(10, 10, 14, 0.55) 0%,
-        rgba(212, 165, 116, 0.16) 50%,
-        rgba(224, 120, 80, 0.16) 100%
+        rgba(10, 10, 14, 0.30) 0%,
+        rgba(212, 165, 116, 0.10) 50%,
+        rgba(224, 120, 80, 0.10) 100%
     ) !important;
 }
 
-/* Ensure header/main sit cleanly above fluid ink overlay */
+/* Layer ordering above fluid ink overlay */
 .page-shell,
 .site-header-wrap,
 main,
@@ -240,8 +256,6 @@ main,
     position: fixed;
     z-index: 20;
 }
-
-/* Make sure editor topbar floats above scrolling content nicely */
 .topbar {
     position: relative;
     z-index: 5;

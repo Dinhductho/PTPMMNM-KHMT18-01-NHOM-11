@@ -11,12 +11,12 @@ function fluidSimulation(canvas, options) {
     let config = {
         SIM_RESOLUTION: 200,
         DYE_RESOLUTION: 512,
-        DENSITY_DISSIPATION: opts.overlay ? 0.962 : 0.958, // trails fade smoothly back into the background
-        VELOCITY_DISSIPATION: 0.96,
+        DENSITY_DISSIPATION: opts.overlay ? 0.918 : 0.958, // compact trails fade cleanly without clutter
+        VELOCITY_DISSIPATION: opts.overlay ? 0.92 : 0.96,
         PRESSURE_DISSIPATION: 0.8,
         PRESSURE_ITERATIONS: 20,
-        CURL: 42,                   // extra swirl for the marbled look
-        SPLAT_RADIUS: opts.overlay ? 0.24 : 0.22,
+        CURL: opts.overlay ? 20 : 42,                      // gentler swirls for overlay cursor trail
+        SPLAT_RADIUS: opts.overlay ? 0.15 : 0.22,          // balanced cursor brush radius
         SHADING: true,
         COLORFUL: true,
         PAUSED: false,
@@ -1091,15 +1091,16 @@ function fluidSimulation(canvas, options) {
         }
         p.down = true;
         p.moved = true;
-        const dx = (x - p.x) * 5.0;
-        const dy = (y - p.y) * 5.0;
+        const forceScale = opts.overlay ? 2.4 : 5.0;
+        const dx = (x - p.x) * forceScale;
+        const dy = (y - p.y) * forceScale;
         p.dx = dx;
         p.dy = dy;
         p.x = x;
         p.y = y;
         const c = generateColor();
         if (opts.overlay) {
-            const boost = 1.65;
+            const boost = 0.55;
             c.r *= boost;
             c.g *= boost;
             c.b *= boost;
@@ -1117,10 +1118,18 @@ function fluidSimulation(canvas, options) {
             p.down = true;
             p.moved = p.everMoved === true;
             p.everMoved = true;
-            p.dx = (x - p.x) * 8.0;
-            p.dy = (y - p.y) * 8.0;
+            const touchForce = opts.overlay ? 3.5 : 8.0;
+            p.dx = (x - p.x) * touchForce;
+            p.dy = (y - p.y) * touchForce;
             p.x = x;
             p.y = y;
+            if (opts.overlay) {
+                const tc = generateColor();
+                tc.r *= 0.55;
+                tc.g *= 0.55;
+                tc.b *= 0.55;
+                p.color = tc;
+            }
         }
     }, { passive: true });
 

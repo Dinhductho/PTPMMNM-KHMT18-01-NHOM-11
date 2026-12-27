@@ -486,8 +486,8 @@ analytics_track_visit('index.php', $currentUser);
         }
         .options-grid {
             display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.6rem 1rem;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.65rem 1rem;
         }
         .processing-option {
             display: flex;
@@ -845,7 +845,7 @@ analytics_track_visit('index.php', $currentUser);
 
                 <!-- Sub-line (word-by-word: delay 1150ms, stagger 22ms, dur 600ms, y+14px) -->
                 <p class="hero-subline" data-word-reveal data-base-delay="1150" data-stagger="22" data-duration="600" data-offset="14">
-                    Lọc nhiễu nền, nhận diện âm nhạc &amp; đa ngôn ngữ, tùy chỉnh cỡ chữ, màu nền phụ đề và xuất Hardsub MP4 tốc độ cao.
+                    Nhận diện giọng nói độ nhạy cao kể cả khi có nhạc nền, dịch đa ngôn ngữ sang tiếng Việt, tùy chỉnh giao diện phụ đề và xuất Hardsub MP4 tốc độ cao.
                 </p>
 
                 <!-- Glass Upload Capsule Form (delay 1450ms) -->
@@ -892,15 +892,11 @@ analytics_track_visit('index.php', $currentUser);
                         </div>
 
                         <fieldset class="options-drawer" id="processingOptionsDrawer">
-                            <legend>Chọn các lớp xử lý AI</legend>
+                            <legend>Chọn các lớp xử lý AI (chỉ nhận diện tiếng người nói)</legend>
                             <div class="options-grid">
                                 <label class="processing-option" for="denoiseOption">
                                     <input type="checkbox" id="denoiseOption" name="denoise" value="1" checked>
-                                    <span><strong>Khử nhiễu âm thanh</strong><small>Tốn thêm thời gian chuyển đổi; bỏ chọn để nhanh hơn.</small></span>
-                                </label>
-                                <label class="processing-option" for="eventsOption">
-                                    <input type="checkbox" id="eventsOption" name="detect_events" value="1" checked>
-                                    <span><strong>Nhận diện nhạc &amp; động vật</strong><small>Thêm nhãn ♪ [Âm nhạc] ♪ / [Tiếng động vật].</small></span>
+                                    <span><strong>Khử nhiễu &amp; nổi giọng nói</strong><small>Tăng rõ tiếng người nói, giảm tạp âm và nhạc nền.</small></span>
                                 </label>
                                 <label class="processing-option" for="translateOption">
                                     <input type="checkbox" id="translateOption" name="translate" value="1" checked>
@@ -945,8 +941,8 @@ analytics_track_visit('index.php', $currentUser);
         <section class="details-section" id="features" aria-label="Các tính năng chính">
             <div class="details-grid">
                 <article class="feat-card">
-                    <h2>Lọc nhạc nền &amp; Tiếng động vật</h2>
-                    <p>Phân tích âm thanh nền để nhận diện đoạn nhạc và tiếng động vật, gắn nhãn <strong>♪ [Âm nhạc] ♪</strong> / <strong>[Tiếng động vật]</strong> chính xác vào dòng phụ đề.</p>
+                    <h2>Nhận diện giọng nói siêu nhạy</h2>
+                    <p>Tập trung 100% vào <strong>tiếng người nói</strong> với ngưỡng VAD độ nhạy cao, bắt trọn lời thoại nhỏ, nói nhanh hay lẫn nhạc nền mà không gắn nhầm nhãn âm nhạc.</p>
                 </article>
                 <article class="feat-card">
                     <h2>Đa ngôn ngữ tự động</h2>

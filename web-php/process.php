@@ -190,7 +190,7 @@ $payload = json_encode([
     'user_id' => is_array($user) ? (string) ($user['id'] ?? '') : null,
     'original_filename' => basename($originalName),
     'denoise' => isset($_POST['denoise']) && (string) $_POST['denoise'] === '1',
-    'detect_events' => isset($_POST['detect_events']) && (string) $_POST['detect_events'] === '1',
+    'detect_events' => false,
     'translate' => isset($_POST['translate']) && (string) $_POST['translate'] === '1',
     'normalize' => isset($_POST['normalize']) && (string) $_POST['normalize'] === '1',
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

@@ -44,20 +44,12 @@ foreach ($blocks as $block) {
             $endSeconds = (float) ($match[5] * 3600 + $match[6] * 60 + $match[7]) + ((int) $match[8] / 1000);
         }
 
-        $tagType = 'speech';
-        if (strpos($text, '♪') !== false || stripos($text, '[Âm nhạc') !== false) {
-            $tagType = 'music';
-        } elseif (stripos($text, '[Tiếng động vật') !== false) {
-            $tagType = 'animal';
-        }
-
         $subtitles[] = [
             'index' => $index,
             'time' => $timeRange,
             'text' => $text,
             'start_sec' => $startSeconds,
             'end_sec' => $endSeconds,
-            'tag_type' => $tagType,
         ];
     }
 }
@@ -1534,13 +1526,13 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
             <section class="editor-panel" aria-label="Biên tập từng dòng phụ đề">
                 <div class="toolbar">
                     <div class="search-wrap">
-                        <label for="searchInput" class="sr-only">Tìm nhanh nội dung phụ đề hoặc nhãn âm thanh</label>
+                        <label for="searchInput" class="sr-only">Tìm nhanh nội dung phụ đề hoặc mốc thời gian</label>
                         <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <circle cx="11" cy="11" r="8"/>
                             <line x1="21" y1="21" x2="16.65" y2="16.65"/>
                         </svg>
                         <input type="search" id="searchInput" class="search-box"
-                               placeholder="Tìm nội dung phụ đề, [Âm nhạc] hoặc [Tiếng động vật]...">
+                               placeholder="Tìm nhanh nội dung phụ đề hoặc mốc thời gian...">
                     </div>
                 </div>
 
@@ -1570,24 +1562,6 @@ $exportUrl = 'export_video.php?id=' . rawurlencode($id) . '&ext=' . rawurlencode
                                         </svg>
                                         <span class="cue-num">#<?= htmlspecialchars((string) $sub['index'], ENT_QUOTES, 'UTF-8') ?></span>
                                     </button>
-                                    <?php if ($sub['tag_type'] === 'music'): ?>
-                                        <span class="tag-badge tag-music">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                                <path d="M9 18V5l12-2v13"/>
-                                                <circle cx="6" cy="18" r="3"/>
-                                                <circle cx="18" cy="16" r="3"/>
-                                            </svg>
-                                            Âm nhạc
-                                        </span>
-                                    <?php elseif ($sub['tag_type'] === 'animal'): ?>
-                                        <span class="tag-badge tag-animal">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-                                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
-                                            </svg>
-                                            Tiếng động vật
-                                        </span>
-                                    <?php endif; ?>
                                 </div>
                                 <div class="cue-controls">
                                     <label class="sr-only" for="time_<?= $cueNum ?>">Mốc thời gian dòng <?= $cueNum ?></label>

@@ -6,7 +6,6 @@ from unittest.mock import MagicMock, patch
 
 import db as subtitle_db
 import main
-import musicAndAnimal
 from fastapi import BackgroundTasks
 from multilingual_noise import detect_segment_language, needs_vietnamese_translation
 from speech_accuracy_events import normalize_fast_or_slurred_text, refine_and_split_segments
@@ -22,10 +21,10 @@ class SubtitleApiTests(unittest.TestCase):
     def setUp(self):
         clear_translation_cache()
 
-    def test_video_request_exposes_independent_processing_options(self):
+    def test_video_request_defaults_speech_only_without_events(self):
         request = main.VideoRequest(video_path="video.mp4")
         self.assertTrue(request.denoise)
-        self.assertTrue(request.detect_events)
+        self.assertFalse(request.detect_events)
         self.assertTrue(request.translate)
         self.assertFalse(request.normalize)
 
@@ -43,13 +42,74 @@ class SubtitleApiTests(unittest.TestCase):
             self.assertEqual(result["status"], "error")
             self.assertIn("không hợp lệ", result["message"].lower())
 
+    def test_sensitive_speech_whisper_kwargs_prioritize_human_voice(self):
+        vad_kwargs = main.get_sensitive_speech_whisper_kwargs(beam_size=3, use_vad=True)
+        self.assertTrue(vad_kwargs["vad_filter"])
+        self.assertLessEqual(vad_kwargs["vad_parameters"]["threshold"], 0.2)
+        self.assertLessEqual(vad_kwargs["vad_parameters"]["min_speech_duration_ms"], 100)
+        self.assertGreaterEqual(vad_kwargs["no_speech_threshold"], 0.9)
+        self.assertLessEqual(vad_kwargs["log_prob_threshold"], -1.4)
+        self.assertFalse(vad_kwargs["condition_on_previous_text"])
+
+        no_vad_kwargs = main.get_sensitive_speech_whisper_kwargs(beam_size=3, use_vad=False)
+        self.assertFalse(no_vad_kwargs["vad_filter"])
+        self.assertNotIn("vad_parameters", no_vad_kwargs)
+
+    def test_clean_human_speech_text_removes_music_and_animal_tags_but_keeps_speech(self):
+        self.assertEqual(main.clean_human_speech_text("[Music]"), "")
+        self.assertEqual(main.clean_human_speech_text("(music playing)"), "")
+        self.assertEqual(main.clean_human_speech_text("♪ ♫"), "")
+        self.assertEqual(main.clean_human_speech_text("[dog barking]"), "")
+        self.assertEqual(main.clean_human_speech_text("(cat meowing)"), "")
+        self.assertEqual(
+            main.clean_human_speech_text("[Music] Xin chào các bạn hôm nay"),
+            "Xin chào các bạn hôm nay",
+        )
+        self.assertEqual(
+            main.clean_human_speech_text("♪ Welcome to our open source project ♪"),
+            "Welcome to our open source project",
+        )
+
+    def test_transcribe_human_speech_strips_non_speech_and_retries_without_vad_when_masked(self):
+        mock_model = MagicMock()
+        mock_model.hf_tokenizer = SimpleNamespace(encode=lambda s: SimpleNamespace(ids=[42]))
+        # Pass 1 (with VAD) returns only [Music] tag -> must retry Pass 2 without VAD and recover speech!
+        mock_model.transcribe.side_effect = [
+            (
+                [SimpleNamespace(start=0.0, end=2.0, text="[Music]", no_speech_prob=0.85)],
+                SimpleNamespace(language="vi", duration=5.0),
+            ),
+            (
+                [
+                    SimpleNamespace(start=0.2, end=2.5, text="[Music] Xin chào mọi người", no_speech_prob=0.6),
+                    SimpleNamespace(start=2.6, end=4.8, text="[dog barking]", no_speech_prob=0.7),
+                ],
+                SimpleNamespace(language="vi", duration=5.0),
+            ),
+        ]
+        progress = []
+        segs, lang, dur = main.transcribe_human_speech(
+            mock_model,
+            "fake_audio.wav",
+            on_transcribe_progress=progress.append,
+        )
+        self.assertEqual(mock_model.transcribe.call_count, 2)
+        self.assertTrue(mock_model.transcribe.call_args_list[0].kwargs["vad_filter"])
+        self.assertFalse(mock_model.transcribe.call_args_list[1].kwargs["vad_filter"])
+        self.assertIn(-1, mock_model.transcribe.call_args_list[0].kwargs["suppress_tokens"])
+        self.assertEqual(lang, "vi")
+        self.assertEqual(dur, 5.0)
+        self.assertEqual(len(segs), 1)
+        self.assertEqual(segs[0].text, "Xin chào mọi người")
+        self.assertEqual(progress[-1], 1.0)
+
     @patch("main.subtitle_db.save_generated_project")
     @patch("main.translate_batch_fast")
-    @patch("main.detect_music_and_animal")
+    @patch("main.transcribe_human_speech")
     @patch("main.get_model")
     @patch("main.extract_fast_audio_wav")
     def test_generate_skips_disabled_processing_layers(
-        self, mock_extract, mock_get_model, mock_detect, mock_translate, _mock_save_db
+        self, mock_extract, mock_get_model, mock_transcribe, mock_translate, _mock_save_db
     ):
         uploads_dir = main.WEB_ROOT / "uploads"
         uploads_dir.mkdir(parents=True, exist_ok=True)
@@ -58,8 +118,8 @@ class SubtitleApiTests(unittest.TestCase):
         test_txt = test_video.with_suffix(".txt")
         test_video.write_bytes(b"fake-mp4-data")
         original_text = "uh hello hello"
-        mock_detect.return_value = (
-            [SimpleNamespace(start=0.0, end=2.0, text=original_text, is_event=False, event_type="speech")],
+        mock_transcribe.return_value = (
+            [main.SpeechSegment(start=0.0, end=2.0, text=original_text)],
             "en",
             2.0,
         )
@@ -69,16 +129,13 @@ class SubtitleApiTests(unittest.TestCase):
                 main.VideoRequest(
                     video_path=str(test_video),
                     denoise=False,
-                    detect_events=False,
                     translate=False,
                     normalize=False,
                 )
             )
             self.assertEqual(result["status"], "success")
             mock_extract.assert_not_called()
-            mock_detect.assert_called_once()
-            self.assertFalse(mock_detect.call_args.kwargs["detect_events"])
-            self.assertFalse(mock_detect.call_args.kwargs["detect_gaps"])
+            mock_transcribe.assert_called_once()
             mock_translate.assert_not_called()
             self.assertIn(original_text, test_srt.read_text(encoding="utf-8"))
         finally:
@@ -89,26 +146,18 @@ class SubtitleApiTests(unittest.TestCase):
     @patch("main.subtitle_db.save_generated_project")
     @patch("main.GoogleTranslator")
     @patch("main.translate_batch_fast", return_value={0: "Xin chào"})
-    @patch("main.detect_music_and_animal")
+    @patch("main.transcribe_human_speech")
     @patch("main.get_model")
     @patch("main.extract_fast_audio_wav")
     def test_translation_does_not_run_optional_speech_normalization(
-        self, _mock_extract, _mock_get_model, mock_detect, mock_translate, _mock_google, _mock_save
+        self, _mock_extract, _mock_get_model, mock_transcribe, mock_translate, _mock_google, _mock_save
     ):
         uploads_dir = main.WEB_ROOT / "uploads"
         uploads_dir.mkdir(parents=True, exist_ok=True)
         test_video = uploads_dir / "vid_tdd_translation_without_normalization.mp4"
         test_video.write_bytes(b"fake-mp4-data")
-        mock_detect.return_value = (
-            [
-                SimpleNamespace(
-                    start=0.0,
-                    end=2.0,
-                    text=" uh hello hello ",
-                    is_event=False,
-                    event_type="speech",
-                )
-            ],
+        mock_transcribe.return_value = (
+            [main.SpeechSegment(start=0.0, end=2.0, text=" uh hello hello ")],
             "en",
             2.0,
         )
@@ -118,7 +167,6 @@ class SubtitleApiTests(unittest.TestCase):
                 main.VideoRequest(
                     video_path=str(test_video),
                     denoise=False,
-                    detect_events=False,
                     translate=True,
                     normalize=False,
                 )
@@ -163,79 +211,6 @@ class SubtitleApiTests(unittest.TestCase):
         finally:
             test_video.unlink(missing_ok=True)
 
-    def test_music_and_animal_uses_exact_vad_config(self):
-        kwargs = musicAndAnimal.get_vad_transcribe_kwargs()
-        self.assertTrue(kwargs["vad_filter"])
-        self.assertEqual(kwargs["vad_parameters"]["min_speech_duration_ms"], 500)
-        self.assertEqual(kwargs["vad_parameters"]["min_silence_duration_ms"], 700)
-        self.assertFalse(kwargs["condition_on_previous_text"])
-        self.assertEqual(kwargs["no_speech_threshold"], 0.7)
-
-    def test_music_and_animal_classification(self):
-        self.assertEqual(musicAndAnimal.classify_music_or_animal("[Music]"), ("music", "♪ [Âm nhạc] ♪"))
-        self.assertEqual(musicAndAnimal.classify_music_or_animal("♪ softly playing ♪"), ("music", "♪ [Âm nhạc] ♪"))
-        self.assertEqual(musicAndAnimal.classify_music_or_animal("random hum", no_speech_prob=0.75), ("music", "♪ [Âm nhạc] ♪"))
-        self.assertEqual(musicAndAnimal.classify_music_or_animal("oh oh la la"), ("music", "♪ [Âm nhạc] ♪"))
-        self.assertEqual(
-            musicAndAnimal.classify_music_or_animal("[dog barking]"),
-            ("animal", "[Tiếng động vật: Tiếng chó sủa]"),
-        )
-        self.assertEqual(
-            musicAndAnimal.classify_music_or_animal("(cat meowing)"),
-            ("animal", "[Tiếng động vật: Tiếng mèo kêu]"),
-        )
-        self.assertIsNone(musicAndAnimal.classify_music_or_animal("Welcome to our open source project", no_speech_prob=0.05))
-
-    def test_detect_music_and_animal_calls_model_with_vad_params(self):
-        mock_model = MagicMock()
-        mock_model.transcribe.return_value = (
-            [
-                SimpleNamespace(start=0.0, end=2.0, text="Hello everyone", no_speech_prob=0.05),
-                SimpleNamespace(start=2.5, end=5.0, text="[Music]", no_speech_prob=0.85),
-                SimpleNamespace(start=5.5, end=7.0, text="[dog barking]", no_speech_prob=0.5),
-            ],
-            SimpleNamespace(language="en", duration=7.0),
-        )
-        segs, lang, dur = musicAndAnimal.detect_music_and_animal(
-            mock_model,
-            "fake_audio.wav",
-            detect_gaps=False,
-            replace_speech_with_music_when_noisy=False,
-        )
-        _, call_kwargs = mock_model.transcribe.call_args
-        self.assertTrue(call_kwargs["vad_filter"])
-        self.assertEqual(call_kwargs["vad_parameters"]["min_speech_duration_ms"], 500)
-        self.assertEqual(call_kwargs["vad_parameters"]["min_silence_duration_ms"], 700)
-        self.assertFalse(call_kwargs["condition_on_previous_text"])
-        self.assertEqual(call_kwargs["no_speech_threshold"], 0.7)
-        self.assertEqual(lang, "en")
-        self.assertEqual(dur, 7.0)
-        self.assertEqual(segs[0].text, "Hello everyone")
-        self.assertEqual(segs[1].text, "♪ [Âm nhạc] ♪")
-        self.assertEqual(segs[2].text, "[Tiếng động vật: Tiếng chó sủa]")
-
-    @patch("musicAndAnimal._decode_pcm_mono_16k")
-    def test_detect_music_and_animal_can_skip_optional_event_analysis(self, mock_decode):
-        mock_model = MagicMock()
-        mock_model.transcribe.return_value = (
-            [SimpleNamespace(start=0.0, end=2.0, text="Hello there", no_speech_prob=0.05)],
-            SimpleNamespace(language="en", duration=2.0),
-        )
-        progress = []
-
-        segments, _, _ = musicAndAnimal.detect_music_and_animal(
-            mock_model,
-            "fake_audio.wav",
-            detect_events=False,
-            on_transcribe_progress=progress.append,
-        )
-
-        self.assertEqual(segments[0].text, "Hello there")
-        self.assertFalse(segments[0].is_event)
-        mock_decode.assert_not_called()
-        self.assertEqual(progress[-1], 1.0)
-        self.assertEqual(progress, sorted(progress))
-
     def test_fast_and_slurred_speech_normalization(self):
         self.assertEqual(
             normalize_fast_or_slurred_text("uh um hello hello everyone , welcome"),
@@ -260,7 +235,6 @@ class SubtitleApiTests(unittest.TestCase):
         self.assertEqual(detect_segment_language("Bonjour à tous, bienvenue dans notre projet"), "fr")
         self.assertEqual(detect_segment_language("Welcome to our fast subtitle studio"), "en")
         self.assertFalse(needs_vietnamese_translation("Xin chào", "vi"))
-        self.assertFalse(needs_vietnamese_translation("♪ [Âm nhạc] ♪", "en"))
         self.assertTrue(needs_vietnamese_translation("Bonjour à tous", "fr"))
 
     def test_batch_translation_and_speedup(self):
@@ -285,13 +259,14 @@ class SubtitleApiTests(unittest.TestCase):
     @patch("main.GoogleTranslator")
     @patch("main.extract_fast_audio_wav", return_value=None)
     @patch("main.get_model")
-    def test_generate_end_to_end_with_music_animal_and_mymemory_fallback(
+    def test_generate_end_to_end_speech_only_never_emits_music_or_animal_tags(
         self, mock_get_model, _mock_extract, mock_google_cls, mock_mymemory_cls
     ):
         mock_model = MagicMock()
+        mock_model.hf_tokenizer = None
         mock_model.transcribe.return_value = (
             [
-                SimpleNamespace(start=0.0, end=2.505, text="Welcome to Group 11", no_speech_prob=0.05),
+                SimpleNamespace(start=0.0, end=2.505, text="[Music] Welcome to Group 11", no_speech_prob=0.55),
                 SimpleNamespace(start=2.6, end=5.0, text="[Music]", no_speech_prob=0.8),
                 SimpleNamespace(start=5.1, end=7.0, text="Xin chào các bạn nhóm 11", no_speech_prob=0.05),
                 SimpleNamespace(start=7.1, end=9.0, text="[dog barking]", no_speech_prob=0.6),
@@ -310,7 +285,7 @@ class SubtitleApiTests(unittest.TestCase):
 
         uploads_dir = main.WEB_ROOT / "uploads"
         uploads_dir.mkdir(parents=True, exist_ok=True)
-        test_video = uploads_dir / "vid_tdd_music_animal.mp4"
+        test_video = uploads_dir / "vid_tdd_speech_only.mp4"
         test_srt = test_video.with_suffix(".srt")
         test_txt = test_video.with_suffix(".txt")
         test_video.write_bytes(b"fake-mp4-data")
@@ -329,13 +304,43 @@ class SubtitleApiTests(unittest.TestCase):
             self.assertEqual(progress[-1][0], 100)
             self.assertEqual(progress, sorted(progress, key=lambda update: update[0]))
             self.assertEqual(res["duration_sec"], 9.0)
+            self.assertEqual(res["cue_count"], 2)
             srt_text = test_srt.read_text(encoding="utf-8")
             self.assertIn("00:00:00,000 --> 00:00:02,505", srt_text)
             self.assertIn("Chào mừng đến với Nhóm 11", srt_text)
-            self.assertIn("♪ [Âm nhạc] ♪", srt_text)
             self.assertIn("Xin chào các bạn nhóm 11", srt_text)
-            self.assertIn("[Tiếng động vật: Tiếng chó sủa]", srt_text)
+            self.assertNotIn("Âm nhạc", srt_text)
+            self.assertNotIn("♪", srt_text)
+            self.assertNotIn("Tiếng động vật", srt_text)
             mock_save_db.assert_called_once()
+        finally:
+            test_video.unlink(missing_ok=True)
+            test_srt.unlink(missing_ok=True)
+            test_txt.unlink(missing_ok=True)
+
+    @patch("main.subtitle_db.save_generated_project")
+    @patch("main.extract_fast_audio_wav", return_value=None)
+    @patch("main.get_model")
+    def test_generate_silent_video_never_defaults_to_music_label(
+        self, mock_get_model, _mock_extract, _mock_save_db
+    ):
+        mock_model = MagicMock()
+        mock_model.hf_tokenizer = None
+        mock_model.transcribe.return_value = ([], SimpleNamespace(language="en", duration=3.0))
+        mock_get_model.return_value = mock_model
+
+        uploads_dir = main.WEB_ROOT / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        test_video = uploads_dir / "vid_tdd_silent.mp4"
+        test_srt = test_video.with_suffix(".srt")
+        test_txt = test_video.with_suffix(".txt")
+        test_video.write_bytes(b"fake-mp4-data")
+
+        try:
+            res = main._generate_subtitle(main.VideoRequest(video_path=str(test_video)))
+            self.assertEqual(res["status"], "success")
+            self.assertEqual(res["cue_count"], 0)
+            self.assertEqual(test_srt.read_text(encoding="utf-8"), "")
         finally:
             test_video.unlink(missing_ok=True)
             test_srt.unlink(missing_ok=True)
@@ -373,7 +378,7 @@ class SubtitleApiTests(unittest.TestCase):
                 file_size_bytes=1024,
                 detected_languages="en",
                 processing_time_sec=2.5,
-                cues_data=[{"cue_index": 1, "start_time": "00:00:00,000", "end_time": "00:00:45,000", "event_type": "music", "content_vi": "♪ [Âm nhạc] ♪"}],
+                cues_data=[{"cue_index": 1, "start_time": "00:00:00,000", "end_time": "00:00:45,000", "event_type": "speech", "content_vi": "Chào mừng"}],
                 duration_sec=45.0,
                 user_id="usr_a",
                 db_path=test_db,

@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -48,7 +49,6 @@ from multilingual_noise import (
     extract_fast_audio_wav,
     needs_vietnamese_translation,
 )
-from musicAndAnimal import MUSIC_LABEL, detect_music_and_animal
 from speech_accuracy_events import normalize_fast_or_slurred_text
 from speed_optimizer import get_optimal_cpu_workers, translate_batch_fast
 
@@ -60,6 +60,149 @@ _HALLUCINATION_RE = re.compile(
     r"chép lời tất cả các từ được nói.*)$",
     re.IGNORECASE,
 )
+
+# Loại bỏ hoàn toàn mọi thẻ âm thanh phi lời thoại (nhạc, tiếng động vật, vỗ tay...) do Whisper tự sinh
+_NON_SPEECH_TAG_RE = re.compile(
+    r"(?:\[\s*(?:music|music playing|upbeat music|soft music|background music|instrumental|"
+    r"singing|song|melody|applause|cheering|laughter|laughing|sigh|cough|silence|noise|sound|"
+    r"dog|bark|barking|cat|meow|meowing|bird|chirp|chirping|rooster|crow|crowing|animal|"
+    r"nhạc|âm nhạc|nhạc nền|tiếng động vật[^\]]*)\s*\]"
+    r"|\(\s*(?:music|music playing|upbeat music|soft music|background music|instrumental|"
+    r"singing|song|melody|applause|cheering|laughter|laughing|sigh|cough|silence|noise|sound|"
+    r"dog|bark|barking|cat|meow|meowing|bird|chirp|chirping|rooster|crow|crowing|animal|"
+    r"nhạc|âm nhạc|nhạc nền|tiếng động vật[^)]*)\s*\))",
+    re.IGNORECASE,
+)
+_PURE_NON_SPEECH_RE = re.compile(
+    r"^(?:[\[(][^\[\]()]{1,40}[\])]|[♪♫♬\s.,!?-]+|"
+    r"(?:woof|arf|meow|chirp|tweet|moo|cock-a-doodle-doo)"
+    r"(?:\s+(?:woof|arf|meow|chirp|tweet|moo))*[!.?]*)$",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class SpeechSegment:
+    """Một câu thoại tiếng người nói đã trích xuất (không chứa nhãn âm nhạc/động vật)."""
+
+    start: float
+    end: float
+    text: str
+    is_event: bool = False
+    event_type: str = "speech"
+
+
+def get_sensitive_speech_whisper_kwargs(
+    beam_size: int = 3,
+    *,
+    use_vad: bool = True,
+) -> dict[str, Any]:
+    """Cấu hình Faster-Whisper độ nhạy cao, chuyên bắt tiếng người nói kể cả khi có nhạc nền nhẹ."""
+    kwargs: dict[str, Any] = {
+        "beam_size": beam_size,
+        "best_of": max(2, beam_size),
+        "temperature": (0.0, 0.2, 0.4),
+        "vad_filter": use_vad,
+        "condition_on_previous_text": False,
+        "no_speech_threshold": 0.92 if use_vad else 0.96,
+        "log_prob_threshold": -1.5 if use_vad else -1.8,
+        "compression_ratio_threshold": 2.4,
+    }
+    if use_vad:
+        kwargs["vad_parameters"] = {
+            "threshold": 0.18,
+            "neg_threshold": 0.10,
+            "min_speech_duration_ms": 80,
+            "min_silence_duration_ms": 350,
+            "speech_pad_ms": 350,
+        }
+    return kwargs
+
+
+def _get_non_speech_suppress_tokens(whisper_model: Any) -> list[int] | None:
+    """Thu thập token ID của [Music]/(music)/♪ để Whisper ưu tiên giải mã lời nói thay vì in thẻ nhạc."""
+    tokenizer = getattr(whisper_model, "hf_tokenizer", None)
+    if tokenizer is None or not hasattr(tokenizer, "encode"):
+        return None
+    suppress: set[int] = {-1}
+    for snippet in ("[", " [", "(", " (", "♪", " ♪", "♫", " ♫", "[Music]", "(music)", "[Singing]"):
+        try:
+            encoded = tokenizer.encode(snippet)
+            ids = getattr(encoded, "ids", encoded)
+            if isinstance(ids, (list, tuple)):
+                for tid in ids:
+                    if isinstance(tid, int) and tid >= 0:
+                        suppress.add(tid)
+        except Exception:
+            continue
+    return sorted(suppress) if len(suppress) > 1 else None
+
+
+def clean_human_speech_text(raw_text: str) -> str:
+    """Chỉ giữ lại lời nói của người; gỡ bỏ hoàn toàn thẻ [Music]/[Tiếng động vật]/ký hiệu nốt nhạc."""
+    text = (raw_text or "").strip()
+    if not text:
+        return ""
+    if _PURE_NON_SPEECH_RE.fullmatch(text):
+        return ""
+    text = _NON_SPEECH_TAG_RE.sub(" ", text)
+    text = text.replace("♪", " ").replace("♫", " ").replace("♬", " ")
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    if not text or _PURE_NON_SPEECH_RE.fullmatch(text):
+        return ""
+    return text
+
+
+def transcribe_human_speech(
+    whisper_model: Any,
+    audio_path: str | Path,
+    *,
+    source_lang: str | None = None,
+    beam_size: int = 3,
+    on_transcribe_progress: Callable[[float], None] | None = None,
+) -> tuple[list[SpeechSegment], str, float]:
+    """Nhận diện chuyên biệt tiếng người nói với độ nhạy cao; tự động tắt VAD nếu nhạc nền che mất lời."""
+    suppress_tokens = _get_non_speech_suppress_tokens(whisper_model)
+
+    def _run_pass(use_vad: bool) -> tuple[list[SpeechSegment], str, float]:
+        whisper_kwargs = get_sensitive_speech_whisper_kwargs(beam_size=beam_size, use_vad=use_vad)
+        if suppress_tokens:
+            whisper_kwargs["suppress_tokens"] = suppress_tokens
+        if source_lang and source_lang not in ("auto", "mixed"):
+            whisper_kwargs["language"] = source_lang
+
+        raw_segments_iter, info = whisper_model.transcribe(str(audio_path), **whisper_kwargs)
+        lang = str(getattr(info, "language", None) or "auto")
+        duration = float(getattr(info, "duration", 0.0) or 0.0)
+        collected: list[SpeechSegment] = []
+
+        for raw_segment in raw_segments_iter:
+            start = round(float(getattr(raw_segment, "start", 0.0) or 0.0), 3)
+            end = round(max(start + 0.3, float(getattr(raw_segment, "end", start + 0.3) or start + 0.3)), 3)
+            cleaned = clean_human_speech_text(str(getattr(raw_segment, "text", "") or ""))
+            if cleaned and not _HALLUCINATION_RE.fullmatch(cleaned):
+                collected.append(SpeechSegment(start=start, end=end, text=cleaned))
+            if on_transcribe_progress and duration > 0:
+                on_transcribe_progress(min(0.99, max(0.0, end / duration)))
+
+        return collected, lang, round(duration, 3)
+
+    segments, detected_lang, total_duration = _run_pass(use_vad=True)
+
+    # Nếu nhạc nền làm bộ lọc VAD bỏ sót toàn bộ lời nói -> chạy lại chế độ không lọc VAD
+    if not segments:
+        fallback_segments, fallback_lang, fallback_duration = _run_pass(use_vad=False)
+        if fallback_segments:
+            segments = fallback_segments
+            if fallback_lang and fallback_lang != "auto":
+                detected_lang = fallback_lang
+            if fallback_duration > total_duration:
+                total_duration = fallback_duration
+
+    if on_transcribe_progress:
+        on_transcribe_progress(1.0)
+
+    return segments, detected_lang, total_duration
 
 
 def find_php() -> str:
@@ -198,7 +341,7 @@ class VideoRequest(BaseModel):
     user_id: str | None = None
     original_filename: str | None = None
     denoise: bool = True
-    detect_events: bool = True
+    detect_events: bool = False
     translate: bool = True
     normalize: bool = False
 
@@ -495,13 +638,10 @@ def _generate_subtitle(
             bounded_fraction = min(1.0, max(0.0, fraction))
             report_progress(22 + int(bounded_fraction * 42), "Đang nhận diện giọng nói")
 
-        audio_segments, detected_lang, duration_sec = detect_music_and_animal(
+        audio_segments, detected_lang, duration_sec = transcribe_human_speech(
             get_model(),
             audio_input,
-            beam_size=2,
-            detect_gaps=req.detect_events,
-            replace_speech_with_music_when_noisy=req.detect_events,
-            detect_events=req.detect_events,
+            beam_size=3,
             on_transcribe_progress=_report_transcription_progress,
         )
 
@@ -509,7 +649,7 @@ def _generate_subtitle(
             duration_sec = probe_audio_duration(video_path)
 
         report_progress(66, "Đang phân tích lời thoại")
-        cleaned_cues = []
+        cleaned_cues: list[SpeechSegment] = []
         detected_langs_set: set[str] = set()
         if detected_lang and detected_lang != "auto":
             detected_langs_set.add(detected_lang)
@@ -518,15 +658,8 @@ def _generate_subtitle(
         final_texts: list[str] = []
 
         for seg in audio_segments:
-            txt = seg.text.strip()
-            if not txt:
-                continue
-            if not seg.is_event and _HALLUCINATION_RE.fullmatch(txt):
-                continue
-
-            if seg.is_event:
-                cleaned_cues.append(seg)
-                final_texts.append(txt)
+            txt = clean_human_speech_text(seg.text)
+            if not txt or _HALLUCINATION_RE.fullmatch(txt):
                 continue
 
             norm_txt = normalize_fast_or_slurred_text(txt) if req.normalize else txt
@@ -592,13 +725,13 @@ def _generate_subtitle(
                     "cue_index": seq_idx,
                     "start_time": start_str,
                     "end_time": end_str,
-                    "source_lang": "event" if cue.is_event else detected_lang,
-                    "event_type": cue.event_type if cue.is_event else "speech",
+                    "source_lang": detected_lang,
+                    "event_type": "speech",
                     "content_vi": text_out,
                 }
             )
 
-        srt_content = ("\n\n".join(srt_blocks) + "\n") if srt_blocks else f"1\n00:00:00,000 --> 00:00:03,000\n{MUSIC_LABEL}\n"
+        srt_content = ("\n\n".join(srt_blocks) + "\n") if srt_blocks else ""
         srt_path.write_text(srt_content, encoding="utf-8")
         txt_content = build_plain_txt_transcript(cleaned_cues, final_texts)
         txt_path.write_text(txt_content, encoding="utf-8")

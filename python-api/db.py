@@ -101,11 +101,6 @@ CREATE INDEX IF NOT EXISTS idx_visits_visitor_id ON site_visits(visitor_id);
 
 
 def classify_cue_event_type(text: str) -> str:
-    lowered = text.lower()
-    if "♪" in text or "[âm nhạc" in lowered:
-        return "music"
-    if "[tiếng động vật" in lowered:
-        return "animal"
     return "speech"
 
 
