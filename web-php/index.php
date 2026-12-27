@@ -14,289 +14,433 @@ analytics_track_visit('index.php', $currentUser);
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Subtitle Studio AI — Tạo &amp; Biên Tập Phụ Đề Tiếng Việt</title>
+    <title>SubtitleAI — Phụ Đề Tiếng Việt Tự Động | Flowstate UI</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500&display=swap" rel="stylesheet">
+    <script type="importmap">{ "imports": { "lenis": "https://unpkg.com/lenis@1.3.19/dist/lenis.mjs" } }</script>
     <style>
         :root {
-            --hg-ink: #FFFFFF;
-            --hg-body: rgba(241, 245, 249, 0.92);
-            --hg-muted: rgba(203, 213, 225, 0.85);
-            --hg-teal-dark: #002B36;
-            --hg-cyan: #00C3FF;
-            --hg-cyan-soft: rgba(0, 195, 255, 0.2);
-            --hg-border: rgba(255, 255, 255, 0.24);
-            --hg-border-strong: rgba(255, 255, 255, 0.36);
-            --hg-danger: #FCA5A5;
-            --hg-danger-bg: rgba(185, 28, 28, 0.38);
-            --hg-success: #6EE7B7;
-            --hg-success-bg: rgba(6, 95, 70, 0.44);
-            --hg-ring: #38E4FF;
-            --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.16) 0%, rgba(15, 28, 52, 0.34) 100%);
-            --glass-bg-card: linear-gradient(145deg, rgba(255, 255, 255, 0.15) 0%, rgba(10, 22, 42, 0.38) 100%);
-            --glass-bg-inner: rgba(255, 255, 255, 0.08);
-            --glass-blur: blur(22px) saturate(185%);
-            --glass-rim: inset 0 1.5px 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(255, 255, 255, 0.1);
-            --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
-            --font-sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
-            --font-mono: 'JetBrains Mono', Consolas, monospace;
-            --shadow-card: 0 24px 60px rgba(2, 6, 23, 0.38);
-            --transition-fast: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-            --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+            --hero-base:          #0a0a0a;
+            --heading:            #eef0f6;
+            --body-muted:         #b9becf;
+            --on-media:           #ffffff;
+            --action-inverse:     #ffffff;
+            --action-inverse-fg:  #2f2f33;
+            --glass-fill:         rgba(255, 255, 255, 0.08);
+            --glass-fill-hover:   rgba(255, 255, 255, 0.13);
+            --glass-border:       rgba(255, 255, 255, 0.16);
+            --glass-border-hi:    rgba(255, 255, 255, 0.28);
+            --scrim:              rgba(10, 10, 10, 0.22);
+            --scrim-strong:       rgba(10, 10, 10, 0.42);
+            --scrim-soft:         rgba(10, 10, 10, 0.04);
+            --danger-bg:          rgba(185, 28, 28, 0.34);
+            --danger-border:      rgba(252, 165, 165, 0.4);
+            --danger-text:        #fee2e2;
+            --success-bg:         rgba(6, 95, 70, 0.42);
+            --success-border:     rgba(110, 231, 183, 0.4);
+            --success-text:       #ecfdf5;
+            --duration-fast:      150ms;
+            --ease-entrance:      cubic-bezier(0.2, 0, 0, 1);
+            --ease-out-cubic:     cubic-bezier(0.215, 0.61, 0.355, 1);
         }
 
-        *, *::before, *::after { box-sizing: border-box; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        a { color: inherit; text-decoration: none; }
+        button, input { font-family: inherit; }
+        button { background: none; border: 0; color: inherit; cursor: pointer; }
+
+        html {
+            font-size: 16px;
+            background: var(--hero-base);
+            scroll-behavior: smooth;
+        }
+        @media (max-width: 1920px) { html { font-size: clamp(14px, 0.833333vw, 16px); } }
+        @media (max-width: 1440px) { html { font-size: clamp(14px, 1.111111vw, 16px); } }
+        @media (max-width: 1024px) { html { font-size: clamp(14px, 1.5625vw, 16px); } }
+        @media (max-width: 640px)  { html { font-size: clamp(14px, 4vw, 16px); } }
+
         body {
-            margin: 0;
-            min-height: 100dvh;
-            font-family: var(--font-sans);
-            background-color: #071429;
-            color: var(--hg-ink);
-            line-height: 1.55;
+            font-family: "Onest", system-ui, -apple-system, "Segoe UI", sans-serif;
+            background: var(--hero-base);
+            color: var(--heading);
             overflow-x: hidden;
+            min-height: 100lvh;
             -webkit-font-smoothing: antialiased;
         }
 
-        .bg-video-layer {
+        /* Background WebGL Fluid Canvas & Radial Scrim (Fixed full viewport) */
+        .fluid-canvas {
             position: fixed;
             inset: 0;
+            width: 100%;
+            height: 100%;
             z-index: 0;
             pointer-events: none;
-            overflow: hidden;
-            background: #071429 url('assets/pepe-meditation-poster.jpg') center / cover no-repeat;
+            display: block;
         }
-        .bg-video-media { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .bg-video-scrim {
+        .fluid-scrim {
             position: fixed;
             inset: 0;
-            z-index: 0;
+            z-index: 1;
             pointer-events: none;
-            background: linear-gradient(180deg, rgba(4, 10, 22, 0.26) 0%, rgba(4, 14, 24, 0.24) 50%, rgba(4, 10, 20, 0.44) 100%);
+            background: radial-gradient(
+                115% 95% at 50% 46%,
+                var(--scrim-strong) 0%,
+                var(--scrim-strong) 24%,
+                var(--scrim) 52%,
+                var(--scrim-soft) 100%
+            );
         }
 
-        .site-header-wrap, main, .site-footer { position: relative; z-index: 1; }
-        .container { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 24px; }
-
-        /* Navbar */
-        .site-header-wrap { position: sticky; top: 14px; z-index: 100; padding: 0 16px; margin-top: 14px; }
-        .site-header {
-            max-width: 1180px;
-            margin: 0 auto;
-            min-height: 64px;
-            padding: 8px 14px 8px 18px;
+        /* Shared White Pill Button (Flowstate CTA) */
+        .pill-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+            height: 2.5rem;
             border-radius: 9999px;
-            background: var(--glass-bg);
-            backdrop-filter: var(--glass-blur);
-            -webkit-backdrop-filter: var(--glass-blur);
-            border: 1px solid var(--hg-border-strong);
-            box-shadow: 0 12px 36px rgba(2, 6, 23, 0.3), var(--glass-rim);
+            background: var(--action-inverse);
+            padding: 0 1.125rem;
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--action-inverse-fg);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+            white-space: nowrap;
+            transition: background var(--duration-fast) var(--ease-entrance), transform var(--duration-fast) var(--ease-entrance), opacity var(--duration-fast) var(--ease-entrance);
+        }
+        .pill-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.85); }
+        .pill-btn:active:not(:disabled) { transform: scale(0.97); }
+        .pill-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .pill-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7); }
+        .pill-btn svg { width: 1rem; height: 1rem; flex-shrink: 0; }
+
+        .glass-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+            height: 2.5rem;
+            border-radius: 9999px;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 0 1rem;
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--heading);
+            white-space: nowrap;
+            transition: background var(--duration-fast) var(--ease-entrance), border-color var(--duration-fast) var(--ease-entrance);
+        }
+        .glass-btn:hover:not(:disabled) { background: var(--glass-fill-hover); border-color: var(--glass-border-hi); }
+        .glass-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55); }
+        .glass-btn svg { width: 0.95rem; height: 0.95rem; flex-shrink: 0; }
+
+        /* Hero Section (100lvh) */
+        .hero-shell {
+            position: relative;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100lvh;
+            width: 100%;
+            overflow: hidden;
+            text-align: center;
+            padding: 5.5rem 1.25rem 4.75rem;
+        }
+
+        /* Top Nav */
+        .top-nav {
+            position: fixed;
+            inset-inline: 0;
+            top: 0;
+            z-index: 20;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 12px;
-            flex-wrap: wrap;
+            padding: 1.25rem;
+            gap: 0.75rem;
         }
-        .brand-logo {
+        .brand-link {
             display: inline-flex;
             align-items: center;
-            gap: 10px;
-            text-decoration: none;
-            color: var(--hg-ink);
-            font-family: var(--font-display);
-            font-weight: 700;
-            font-size: 18px;
-            letter-spacing: -0.02em;
+            gap: 0.6rem;
+            font-weight: 500;
+            font-size: 1.15rem;
+            color: var(--on-media);
+            letter-spacing: -0.01em;
+            white-space: nowrap;
         }
-        .brand-logo-sub {
-            display: block;
-            font-size: 11px;
-            font-weight: 600;
-            color: var(--hg-muted);
-            font-family: var(--font-sans);
+        .brand-glyph {
+            width: 1.35rem;
+            height: 1.35rem;
+            color: var(--on-media);
+            flex-shrink: 0;
         }
-        .nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-
-        .btn {
-            display: inline-flex;
+        .nav-center-pill {
+            display: none;
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            height: 3rem;
             align-items: center;
-            justify-content: center;
-            gap: 7px;
-            min-height: 40px;
-            padding: 8px 16px;
-            border-radius: 12px;
-            font-family: var(--font-sans);
-            font-size: 13.5px;
-            font-weight: 700;
-            text-decoration: none;
-            border: 1px solid transparent;
-            cursor: pointer;
-            transition: transform 240ms var(--spring-bounce), background-color var(--transition-fast), border-color var(--transition-fast);
-        }
-        .btn:hover:not(:disabled) { transform: translateY(-2px); }
-        .btn:active:not(:disabled) { transform: translateY(1px) scale(0.96); }
-        .btn:disabled { opacity: 0.65; cursor: not-allowed; }
-        .btn:focus-visible { outline: 2px solid var(--hg-ring); outline-offset: 2px; }
-        .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
-        .btn-cyan { background: var(--hg-cyan); color: var(--hg-teal-dark); box-shadow: 0 8px 22px rgba(0, 195, 255, 0.28); }
-        .btn-cyan:hover:not(:disabled) { background: #5AE0FF; }
-        .btn-ghost {
-            background: rgba(255, 255, 255, 0.14);
-            color: #FFFFFF;
-            border-color: var(--hg-border);
-        }
-        .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.24); border-color: var(--hg-border-strong); }
-        .btn-admin {
-            background: rgba(168, 85, 247, 0.24);
-            color: #F3E8FF;
-            border-color: rgba(216, 180, 254, 0.5);
-        }
-        .btn-admin:hover:not(:disabled) { background: rgba(168, 85, 247, 0.38); }
-        .bg-toggle-btn {
-            width: 38px;
-            height: 38px;
+            gap: 2.25rem;
             border-radius: 9999px;
-            border: 1px solid var(--hg-border);
-            background: rgba(255, 255, 255, 0.14);
-            color: #FFFFFF;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            padding: 0 1.75rem;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+        .nav-center-pill a {
+            font-size: 0.95rem;
+            color: var(--body-muted);
+            white-space: nowrap;
+            transition: color var(--duration-fast) var(--ease-entrance);
+        }
+        .nav-center-pill a:hover { color: var(--heading); }
+        .nav-right {
             display: inline-flex;
             align-items: center;
-            justify-content: center;
-            cursor: pointer;
+            gap: 0.5rem;
+            flex-wrap: nowrap;
         }
-        .bg-toggle-btn:hover { background: var(--hg-cyan-soft); border-color: var(--hg-cyan); }
-        .bg-toggle-btn svg { width: 15px; height: 15px; }
-
         .account-pill {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            padding: 5px 12px 5px 6px;
+            gap: 0.5rem;
+            height: 2.5rem;
+            padding: 0 0.85rem 0 0.35rem;
             border-radius: 9999px;
-            background: rgba(8, 20, 38, 0.48);
-            border: 1px solid var(--hg-border);
-            font-size: 13px;
-            font-weight: 600;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            font-size: 0.82rem;
+            font-weight: 500;
+            color: var(--heading);
+            max-width: 14rem;
+        }
+        .account-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
         .account-avatar {
-            width: 26px;
-            height: 26px;
+            width: 1.85rem;
+            height: 1.85rem;
             border-radius: 9999px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            background: var(--hg-cyan);
-            color: var(--hg-teal-dark);
-            font-weight: 800;
-            font-size: 12px;
+            background: var(--action-inverse);
+            color: var(--action-inverse-fg);
+            font-weight: 500;
+            font-size: 0.78rem;
+            flex-shrink: 0;
         }
-        .role-chip {
-            padding: 2px 7px;
+        .role-tag {
+            font-size: 0.68rem;
+            padding: 0.1rem 0.45rem;
             border-radius: 9999px;
-            font-size: 10.5px;
-            font-weight: 700;
-            text-transform: uppercase;
-            background: rgba(56, 228, 255, 0.22);
-            color: #A5F3FC;
-        }
-        .role-chip.is-admin {
-            background: rgba(168, 85, 247, 0.34);
-            color: #E9D5FF;
+            background: rgba(255, 255, 255, 0.14);
+            color: var(--body-muted);
+            flex-shrink: 0;
         }
 
-        /* Hero */
-        .hero-section { padding: 48px 0 36px; }
-        .hero-grid {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-            gap: 40px;
+        /* Center Column */
+        .hero-center {
+            position: relative;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 24rem;
+        }
+        .hero-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            border-radius: 9999px;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            padding: 0.4rem 0.875rem;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--body-muted);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+        .hero-badge-dot {
+            width: 0.42rem;
+            height: 0.42rem;
+            border-radius: 9999px;
+            background: #d4a574;
+            box-shadow: 0 0 10px #e07850;
+        }
+        .hero-heading {
+            margin-top: 1.25rem;
+            max-width: 22rem;
+            font-size: 2.15rem;
+            font-weight: 500;
+            line-height: 1.1;
+            letter-spacing: -0.02em;
+            color: var(--heading);
+            text-align: center;
+        }
+        .hero-subline {
+            margin-top: 1rem;
+            max-width: 22rem;
+            font-size: 0.98rem;
+            font-weight: 400;
+            line-height: 1.5;
+            color: var(--body-muted);
+            text-align: center;
+        }
+
+        /* Word-by-word reveal spans */
+        .reveal-word {
+            display: inline-block;
+            opacity: 0;
+            transform: translateY(var(--word-y, 26px));
+            transition-property: opacity, transform;
+            transition-timing-function: var(--ease-out-cubic);
+            will-change: opacity, transform;
+        }
+        .reveal-word.is-in {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* Block stagger reveals */
+        .reveal-block {
+            opacity: 0;
+            transform: translateY(var(--block-y, 1.25rem));
+            transition: opacity 700ms var(--ease-entrance), transform 700ms var(--ease-entrance);
+            will-change: opacity, transform;
+        }
+        .reveal-block.is-in {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* Flowstate Glass Upload Capsule Bar */
+        .upload-wrap {
+            margin-top: 1.75rem;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
             align-items: center;
         }
-        .hero-title {
-            font-family: var(--font-display);
-            font-size: clamp(2.1rem, 4.2vw, 3.6rem);
-            font-weight: 700;
-            line-height: 1.08;
-            letter-spacing: -0.03em;
-            margin: 0 0 16px;
-            text-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+        .upload-form {
+            width: 41rem;
+            max-width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.85rem;
         }
-        .hero-subtitle {
-            font-size: 16px;
-            line-height: 1.6;
-            color: rgba(248, 250, 252, 0.94);
-            text-shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
-            margin: 0 0 24px;
-            max-width: 50ch;
-        }
-        .hero-cta-row { display: flex; flex-wrap: wrap; gap: 10px; }
-
-        /* Upload Card */
-        .upload-card {
-            background: var(--glass-bg-card);
-            backdrop-filter: var(--glass-blur);
-            -webkit-backdrop-filter: var(--glass-blur);
-            border: 1px solid var(--hg-border-strong);
-            border-radius: 26px;
-            padding: 24px;
-            box-shadow: var(--shadow-card), var(--glass-rim);
-        }
-        .form-alert {
-            display: none;
-            align-items: flex-start;
-            gap: 10px;
-            background: var(--hg-danger-bg);
-            border: 1px solid rgba(252, 165, 165, 0.45);
-            color: #FEE2E2;
-            padding: 11px 14px;
-            border-radius: 12px;
-            font-size: 13.5px;
-            margin-bottom: 14px;
-        }
-        .form-alert.visible { display: flex; }
-
-        .dropzone {
-            background: var(--glass-bg-inner);
-            border: 1.5px dashed rgba(255, 255, 255, 0.36);
-            border-radius: 18px;
-            padding: 36px 20px;
-            text-align: center;
-            cursor: pointer;
-            transition: border-color var(--transition-fast), background-color var(--transition-fast);
-        }
-        .dropzone:hover, .dropzone.dragover {
-            border-color: var(--hg-cyan);
-            background: rgba(0, 195, 255, 0.14);
-        }
-        .dropzone.has-error { border-color: var(--hg-danger); }
         .dropzone-input { display: none; }
-        .drop-icon-circle {
-            width: 54px;
-            height: 54px;
-            margin: 0 auto 14px;
-            border-radius: 16px;
-            background: rgba(0, 195, 255, 0.2);
-            border: 1px solid rgba(56, 228, 255, 0.45);
-            color: #7DD3FC;
+
+        .glass-bar {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            min-height: 3.5rem;
+            border-radius: 9999px;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+            padding: 0.35rem 0.35rem 0.35rem 1.25rem;
+            cursor: pointer;
+            transition: border-color var(--duration-fast) var(--ease-entrance), background var(--duration-fast) var(--ease-entrance);
+        }
+        .glass-bar:hover, .glass-bar.dragover {
+            background: var(--glass-fill-hover);
+            border-color: var(--glass-border-hi);
+        }
+        .glass-bar.has-error {
+            border-color: var(--danger-border);
+        }
+        .bar-file-trigger {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            text-align: left;
+            color: var(--body-muted);
+            font-size: 0.92rem;
+            padding: 0.4rem 0;
+        }
+        .bar-file-trigger svg {
+            width: 1.15rem;
+            height: 1.15rem;
+            color: var(--heading);
+            flex-shrink: 0;
+            opacity: 0.82;
+        }
+        .bar-file-label {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .bar-file-label.has-file {
+            color: var(--heading);
+            font-weight: 500;
+        }
+        .bar-submit-btn {
+            flex-shrink: 0;
+        }
+
+        .bar-meta-row {
             display: flex;
             align-items: center;
             justify-content: center;
+            gap: 0.65rem;
+            flex-wrap: wrap;
+            font-size: 0.78rem;
+            color: var(--body-muted);
         }
-        .drop-icon-circle svg { width: 26px; height: 26px; }
-        .drop-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
-        .drop-hint { font-size: 13px; color: var(--hg-muted); margin-bottom: 16px; }
+        .options-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.3rem 0.75rem;
+            border-radius: 9999px;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            color: var(--body-muted);
+            font-size: 0.76rem;
+            font-weight: 500;
+            transition: color var(--duration-fast) var(--ease-entrance), border-color var(--duration-fast) var(--ease-entrance), background var(--duration-fast) var(--ease-entrance);
+        }
+        .options-toggle:hover { color: var(--heading); border-color: var(--glass-border-hi); background: var(--glass-fill-hover); }
+        .options-toggle svg { width: 0.85rem; height: 0.85rem; transition: transform 200ms var(--ease-entrance); }
+        .options-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
         .file-chip {
             display: none;
             align-items: center;
-            gap: 8px;
-            margin-top: 14px;
-            padding: 8px 14px;
+            gap: 0.4rem;
+            padding: 0.3rem 0.75rem;
             border-radius: 9999px;
-            background: var(--hg-success-bg);
-            border: 1px solid rgba(110, 231, 183, 0.45);
-            color: #ECFDF5;
-            font-size: 13px;
-            font-weight: 600;
+            border: 1px solid var(--success-border);
+            background: var(--success-bg);
+            color: var(--success-text);
+            font-size: 0.76rem;
+            font-weight: 500;
             max-width: 100%;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -304,420 +448,517 @@ analytics_track_visit('index.php', $currentUser);
         }
         .file-chip.visible { display: inline-flex; }
 
-        .submit-bar {
-            margin-top: 16px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 12px;
+        .form-alert {
+            display: none;
+            width: 41rem;
+            max-width: 100%;
+            margin-bottom: 0.75rem;
+            padding: 0.65rem 1rem;
+            border-radius: 1rem;
+            border: 1px solid var(--danger-border);
+            background: var(--danger-bg);
+            backdrop-filter: blur(12px);
+            color: var(--danger-text);
+            font-size: 0.82rem;
+            text-align: left;
         }
-        .auto-note {
-            font-size: 12.5px;
-            color: var(--hg-muted);
+        .form-alert.visible { display: block; }
+
+        /* Expandable Processing Options Drawer */
+        .options-drawer {
+            display: none;
+            width: 100%;
+            text-align: left;
+            padding: 1rem 1.15rem;
+            border-radius: 1.25rem;
+            border: 1px solid var(--glass-border);
+            background: rgba(8, 10, 22, 0.56);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
         }
-        .processing-options {
-            margin: 16px 0 0;
-            padding: 14px;
-            border: 1px solid var(--hg-border);
-            border-radius: 14px;
-            background: rgba(8, 20, 38, 0.3);
+        .options-drawer.open { display: block; }
+        .options-drawer legend {
+            font-size: 0.78rem;
+            font-weight: 500;
+            color: var(--body-muted);
+            padding: 0 0.35rem;
+            margin-bottom: 0.25rem;
         }
-        .processing-options legend {
-            padding: 0 7px;
-            font-size: 13px;
-            font-weight: 700;
-            color: var(--hg-body);
+        .options-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.6rem 1rem;
         }
         .processing-option {
             display: flex;
             align-items: flex-start;
-            gap: 10px;
-            padding: 7px 2px;
-            color: var(--hg-body);
+            gap: 0.6rem;
             cursor: pointer;
-            font-size: 13px;
+            font-size: 0.8rem;
+            color: var(--body-muted);
+            padding: 0.25rem 0;
         }
         .processing-option input {
-            width: 18px;
-            height: 18px;
-            margin: 1px 0 0;
-            flex: 0 0 auto;
-            accent-color: var(--hg-cyan);
+            width: 1rem;
+            height: 1rem;
+            margin-top: 0.15rem;
+            accent-color: #ffffff;
+            flex-shrink: 0;
         }
-        .processing-option strong { color: #FFFFFF; }
+        .processing-option strong {
+            display: block;
+            font-weight: 500;
+            color: var(--heading);
+        }
         .processing-option small {
             display: block;
-            margin-top: 2px;
-            color: var(--hg-muted);
-            font-size: 11.5px;
-        }
-        .submit-cta {
-            min-height: 46px;
-            padding: 12px 26px;
-            font-size: 15px;
+            margin-top: 0.1rem;
+            font-size: 0.72rem;
+            color: var(--body-muted);
+            line-height: 1.35;
         }
 
-        /* Loading State */
-        #loading { display: none; margin-top: 18px; text-align: center; }
-        #loading.visible { display: block; }
-        .loader-spinner {
-            width: 34px;
-            height: 34px;
-            margin: 0 auto 10px;
-            border-radius: 9999px;
-            border: 3px solid rgba(255, 255, 255, 0.22);
-            border-top-color: var(--hg-cyan);
-            animation: spin 0.8s linear infinite;
+        /* Progress Bar */
+        #loading {
+            display: none;
+            width: 41rem;
+            max-width: 100%;
+            margin-top: 1rem;
+            padding: 0.9rem 1.2rem;
+            border-radius: 1.15rem;
+            border: 1px solid var(--glass-border);
+            background: rgba(8, 10, 22, 0.56);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            text-align: left;
         }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .loader-text { font-size: 13.5px; color: var(--hg-body); font-weight: 600; }
-        .progress-wrap { margin-top: 12px; text-align: left; }
+        #loading.visible { display: block; }
         .progress-meta {
             display: flex;
             align-items: baseline;
             justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 7px;
-            font-size: 12px;
-            color: var(--hg-muted);
+            gap: 0.75rem;
+            margin-bottom: 0.55rem;
+            font-size: 0.82rem;
+            color: var(--body-muted);
         }
-        .progress-percent { color: #FFFFFF; font-weight: 800; font-family: var(--font-mono); }
+        .loader-text { color: var(--heading); font-weight: 500; }
+        .progress-percent { color: var(--heading); font-weight: 500; font-variant-numeric: tabular-nums; }
         .progress-track {
-            height: 10px;
-            overflow: hidden;
+            height: 0.42rem;
             border-radius: 9999px;
-            background: rgba(255, 255, 255, 0.16);
-            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.12);
+            overflow: hidden;
         }
         .progress-fill {
             width: 0;
             height: 100%;
             border-radius: inherit;
-            background: linear-gradient(90deg, #00C3FF, #6EE7B7);
-            transition: width 350ms ease;
-        }
-        @media (prefers-reduced-motion: reduce) {
-            .progress-fill { transition: none; }
-            .loader-spinner { animation: none; }
+            background: linear-gradient(90deg, #67e8f9 0%, #818cf8 55%, #e879f9 100%);
+            transition: width 320ms var(--ease-entrance);
         }
 
-        /* 3 Core Feature Cards */
-        .features-strip {
-            padding: 16px 0 40px;
+        /* Footer line inside Hero bottom */
+        .hero-footer {
+            position: absolute;
+            inset-inline: 0;
+            bottom: 0;
+            z-index: 20;
+            display: flex;
+            justify-content: center;
+            padding: 1.25rem;
+            font-size: 0.75rem;
+            color: var(--body-muted);
+            text-align: center;
+        }
+        .hero-footer a {
+            color: var(--heading);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+            transition: border-color var(--duration-fast) var(--ease-entrance);
+        }
+        .hero-footer a:hover { border-color: var(--heading); }
+
+        /* Secondary Minimal Feature Section below the 100lvh hero (smooth scrolled via Lenis) */
+        .details-section {
+            position: relative;
+            z-index: 2;
+            width: 100%;
+            max-width: 68rem;
+            margin: 0 auto;
+            padding: 3rem 1.25rem 5rem;
+        }
+        .details-grid {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 16px;
+            gap: 1rem;
         }
         .feat-card {
-            background: var(--glass-bg);
-            backdrop-filter: var(--glass-blur);
-            -webkit-backdrop-filter: var(--glass-blur);
-            border: 1px solid var(--hg-border);
-            border-radius: 20px;
-            padding: 18px 20px;
-            box-shadow: 0 12px 32px rgba(2, 6, 23, 0.26), var(--glass-rim);
+            border-radius: 1.25rem;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 1.4rem 1.45rem;
+            text-align: left;
+            transition: border-color var(--duration-fast) var(--ease-entrance), background var(--duration-fast) var(--ease-entrance);
+        }
+        .feat-card:hover {
+            border-color: var(--glass-border-hi);
+            background: var(--glass-fill-hover);
         }
         .feat-card h2 {
-            margin: 0 0 6px;
-            font-family: var(--font-display);
-            font-size: 16px;
-            font-weight: 700;
-            color: #FFFFFF;
+            font-size: 1.02rem;
+            font-weight: 500;
+            color: var(--heading);
+            margin-bottom: 0.45rem;
+            letter-spacing: -0.01em;
         }
         .feat-card p {
-            margin: 0;
-            font-size: 13.5px;
-            color: var(--hg-body);
-            line-height: 1.5;
+            font-size: 0.85rem;
+            line-height: 1.55;
+            color: var(--body-muted);
+        }
+        .feat-card strong {
+            color: var(--heading);
+            font-weight: 500;
         }
 
-        .site-footer {
-            padding: 16px 0 28px;
-            text-align: center;
-            font-size: 12.5px;
-            color: rgba(226, 232, 240, 0.78);
-        }
-        .site-footer a { color: #7DD3FC; text-decoration: none; }
-        .site-footer a:hover { text-decoration: underline; }
-
-        /* Auth Modal */
+        /* Auth Modal (Flowstate Dark Glass) */
         .modal-backdrop {
             display: none;
             position: fixed;
             inset: 0;
             z-index: 500;
-            background: rgba(2, 6, 23, 0.62);
-            backdrop-filter: blur(8px);
+            background: rgba(4, 5, 12, 0.72);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             align-items: center;
             justify-content: center;
-            padding: 20px;
+            padding: 1.25rem;
         }
         .modal-backdrop.open { display: flex; }
         .modal-dialog {
             width: 100%;
-            max-width: 440px;
-            background: linear-gradient(145deg, rgba(20, 38, 66, 0.92) 0%, rgba(8, 18, 36, 0.96) 100%);
-            border: 1px solid var(--hg-border-strong);
-            border-radius: 24px;
-            padding: 24px;
-            box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+            max-width: 26rem;
+            border-radius: 1.5rem;
+            border: 1px solid var(--glass-border-hi);
+            background: rgba(10, 12, 24, 0.88);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+            padding: 1.5rem;
+            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
         }
         .modal-head {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 16px;
+            margin-bottom: 1rem;
         }
-        .modal-title { margin: 0; font-family: var(--font-display); font-size: 20px; }
+        .modal-title { font-size: 1.2rem; font-weight: 500; color: var(--heading); }
         .modal-close {
-            width: 36px;
-            height: 36px;
+            width: 2.15rem;
+            height: 2.15rem;
             border-radius: 9999px;
-            border: 1px solid var(--hg-border);
-            background: rgba(255, 255, 255, 0.08);
-            color: #FFFFFF;
-            cursor: pointer;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            color: var(--heading);
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            transition: background var(--duration-fast) var(--ease-entrance);
         }
+        .modal-close:hover { background: var(--glass-fill-hover); }
         .auth-tabs {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 6px;
-            padding: 4px;
-            border-radius: 12px;
-            background: rgba(255, 255, 255, 0.08);
-            margin-bottom: 14px;
+            gap: 0.35rem;
+            padding: 0.25rem;
+            border-radius: 9999px;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            margin-bottom: 1rem;
         }
         .auth-tab-btn {
-            min-height: 38px;
-            border: 0;
-            border-radius: 9px;
-            background: transparent;
-            color: var(--hg-muted);
-            font-weight: 700;
-            font-size: 13.5px;
-            cursor: pointer;
+            height: 2.2rem;
+            border-radius: 9999px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--body-muted);
+            transition: background var(--duration-fast) var(--ease-entrance), color var(--duration-fast) var(--ease-entrance);
         }
         .auth-tab-btn[aria-selected="true"] {
-            background: var(--hg-cyan);
-            color: var(--hg-teal-dark);
+            background: var(--action-inverse);
+            color: var(--action-inverse-fg);
         }
-        .form-field { margin-bottom: 12px; }
-        .form-field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; color: var(--hg-body); }
+        .form-field { margin-bottom: 0.8rem; text-align: left; }
+        .form-field label {
+            display: block;
+            font-size: 0.8rem;
+            color: var(--body-muted);
+            margin-bottom: 0.35rem;
+        }
         .glass-input {
             width: 100%;
-            min-height: 42px;
-            padding: 9px 12px;
-            border-radius: 10px;
-            border: 1px solid var(--hg-border);
-            background: rgba(4, 12, 26, 0.65);
-            color: #FFFFFF;
-            font-family: inherit;
-            font-size: 14px;
+            height: 2.65rem;
+            padding: 0 1rem;
+            border-radius: 9999px;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-fill);
+            color: var(--heading);
+            font-size: 0.9rem;
+            outline: none;
+            transition: border-color var(--duration-fast) var(--ease-entrance), background var(--duration-fast) var(--ease-entrance);
         }
-        .glass-input:focus { outline: 2px solid var(--hg-ring); border-color: var(--hg-cyan); }
+        .glass-input::placeholder { color: rgba(185, 190, 207, 0.65); }
+        .glass-input:focus { border-color: rgba(255, 255, 255, 0.45); background: var(--glass-fill-hover); }
         .auth-alert {
             display: none;
-            padding: 10px 12px;
-            border-radius: 10px;
-            font-size: 13px;
-            margin-bottom: 12px;
+            padding: 0.6rem 0.9rem;
+            border-radius: 0.9rem;
+            font-size: 0.8rem;
+            margin-bottom: 0.8rem;
         }
-        .auth-alert.is-error { display: block; background: var(--hg-danger-bg); border: 1px solid rgba(252, 165, 165, 0.45); color: #FEE2E2; }
-        .auth-alert.is-success { display: block; background: var(--hg-success-bg); border: 1px solid rgba(110, 231, 183, 0.45); color: #ECFDF5; }
+        .auth-alert.is-error { display: block; border: 1px solid var(--danger-border); background: var(--danger-bg); color: var(--danger-text); }
+        .auth-alert.is-success { display: block; border: 1px solid var(--success-border); background: var(--success-bg); color: var(--success-text); }
 
-        @media (max-width: 900px) {
-            .hero-grid { grid-template-columns: 1fr; gap: 24px; }
-            .features-strip { grid-template-columns: 1fr; }
+        /* >= 640px (sm) */
+        @media (min-width: 640px) {
+            .hero-shell { padding: 6.5rem 2.5rem 5rem; }
+            .top-nav { padding: 1.75rem 2.5rem; }
+            .brand-link { font-size: 1.375rem; }
+            .brand-glyph { width: 1.5rem; height: 1.5rem; }
+            .nav-center-pill { display: flex; }
+            .pill-btn, .glass-btn, .account-pill { height: 2.75rem; font-size: 0.95rem; }
+            .pill-btn { padding: 0 1.375rem; }
+            .hero-center { max-width: 42rem; }
+            .hero-badge { font-size: 0.82rem; }
+            .hero-heading {
+                margin-top: 1.75rem;
+                max-width: 36rem;
+                font-size: 3.35rem;
+            }
+            .hero-subline {
+                margin-top: 1.25rem;
+                max-width: 36rem;
+                font-size: 1.1rem;
+            }
+            .upload-wrap { margin-top: 2.4rem; }
+            .glass-bar {
+                height: 4rem;
+                padding: 0 0.4rem 0 1.5rem;
+            }
+            .bar-file-trigger { font-size: 1rem; }
+            .hero-footer { padding: 1.5rem 2.5rem; font-size: 0.8rem; }
         }
-        @media (max-width: 600px) {
-            .site-header { border-radius: 20px; }
-            .hero-section { padding-top: 28px; }
-            .submit-bar { flex-direction: column; align-items: stretch; }
-            .submit-cta { width: 100%; }
+
+        /* >= 1024px */
+        @media (min-width: 1024px) {
+            .hero-center { max-width: 54rem; }
+            .hero-heading {
+                max-width: 48rem;
+                font-size: 4.55rem;
+            }
+            .hero-subline {
+                max-width: 42rem;
+                font-size: 1.18rem;
+            }
+        }
+
+        @media (max-width: 780px) {
+            .details-grid { grid-template-columns: 1fr; }
+            .options-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 480px) {
+            .glass-bar {
+                flex-wrap: wrap;
+                border-radius: 1.5rem;
+                padding: 0.75rem;
+                height: auto;
+            }
+            .bar-file-trigger { width: 100%; padding: 0.25rem 0.25rem 0.5rem; }
+            .bar-submit-btn { width: 100%; }
+            .nav-auth-hide-sm { display: none; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .reveal-word, .reveal-block { opacity: 1 !important; transform: none !important; transition: none !important; }
+            .progress-fill { transition: none; }
         }
     </style>
+    <link rel="stylesheet" href="assets/flowstate-buttons.css">
+    <link rel="stylesheet" href="assets/liquid-glass.css">
 </head>
 <body>
-    <div class="bg-video-layer" aria-hidden="true">
-        <video class="bg-video-media" id="bgWallpaperVideo" autoplay muted loop playsinline poster="assets/pepe-meditation-poster.jpg">
-            <source src="assets/pepe-meditation-bg.mp4" type="video/mp4">
-        </video>
-    </div>
-    <div class="bg-video-scrim" aria-hidden="true"></div>
+    <!-- ThreeUI PortalFieldCollection: Flow Field (exact canonical source) -->
+    <canvas class="fluid-canvas" id="flowFieldCanvas" aria-hidden="true"></canvas>
+    <!-- Interactive mouse-only WebGL Fluid Ink overlay (transparent, screen-blended) -->
+    <canvas class="fluid-ink-overlay" id="fluidInkCanvas" aria-hidden="true"></canvas>
+    <div class="fluid-scrim" aria-hidden="true"></div>
 
-    <div class="site-header-wrap">
-        <header class="site-header">
-            <a href="index.php" class="brand-logo">
-                <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                    <defs>
-                        <linearGradient id="hgPrism" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
-                            <stop stop-color="#00C3FF"/>
-                            <stop offset="0.55" stop-color="#6366F1"/>
-                            <stop offset="1" stop-color="#EC4899"/>
-                        </linearGradient>
-                    </defs>
-                    <rect x="2" y="2" width="28" height="28" rx="9" fill="url(#hgPrism)"/>
-                    <path d="M16 7L24 16L16 25L8 16L16 7Z" fill="#FFFFFF" fill-opacity="0.92"/>
-                    <path d="M16 11.5L20.5 16L16 20.5L11.5 16L16 11.5Z" fill="#002B36"/>
-                </svg>
-                <span>
-                    SubtitleAI
-                    <span class="brand-logo-sub">Nhóm 11 Studio</span>
-                </span>
-            </a>
+    <!-- Top Navigation (stagger step 1: 150ms) -->
+    <header class="top-nav reveal-block" data-reveal-delay="150" style="--block-y: -0.75rem;">
+        <a href="index.php" class="brand-link" aria-label="Trang chủ SubtitleAI">
+            <svg class="brand-glyph" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M2.5 9c2.5 0 2.5 4.2 5 4.2S10 9 12 9s2.5 4.2 5 4.2S19.5 9 21.5 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M2.5 15c2.5 0 2.5 4.2 5 4.2S10 15 12 15s2.5 4.2 5 4.2S19.5 15 21.5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+            </svg>
+            <span>SubtitleAI</span>
+        </a>
 
-            <div class="nav-actions">
-                <button type="button" class="bg-toggle-btn" id="toggleBgBtn" aria-pressed="true" aria-label="Tạm dừng video nền" title="Tạm dừng / Phát video nền">
-                    <svg id="bgIconPause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                        <rect x="6" y="4" width="4" height="16"/>
-                        <rect x="14" y="4" width="4" height="16"/>
-                    </svg>
-                    <svg id="bgIconPlay" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
-                        <polygon points="6 4 20 12 6 20 6 4"/>
-                    </svg>
-                </button>
-                <a href="admin.php" class="btn btn-admin">Quản trị</a>
-                <div id="navAuthArea" style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <?php if ($currentUser !== null): ?>
-                        <?php $uInitial = strtoupper((string) (iconv_substr((string) $currentUser['name'], 0, 1, 'UTF-8') ?: 'U')); ?>
-                        <div class="account-pill">
-                            <span class="account-avatar" aria-hidden="true"><?= htmlspecialchars($uInitial, ENT_QUOTES, 'UTF-8') ?></span>
-                            <span><?= htmlspecialchars((string) $currentUser['name'], ENT_QUOTES, 'UTF-8') ?></span>
-                            <span class="role-chip <?= $isAdmin ? 'is-admin' : '' ?>"><?= $isAdmin ? 'Admin' : 'Thành viên' ?></span>
-                        </div>
-                        <button type="button" class="btn btn-ghost" id="logoutBtn">Đăng xuất</button>
-                    <?php else: ?>
-                        <button type="button" class="btn btn-ghost" id="openLoginBtn">Đăng nhập</button>
-                        <button type="button" class="btn btn-cyan" id="openRegisterBtn">Đăng ký</button>
+        <nav class="nav-center-pill" aria-label="Điều hướng chính">
+            <a href="#upload-bar">Tạo phụ đề</a>
+            <a href="#features">Tính năng</a>
+            <a href="admin.php">Quản trị</a>
+        </nav>
+
+        <div class="nav-right" id="navAuthArea">
+            <?php if ($currentUser !== null): ?>
+                <?php $uInitial = strtoupper((string) (iconv_substr((string) $currentUser['name'], 0, 1, 'UTF-8') ?: 'U')); ?>
+                <div class="account-pill">
+                    <span class="account-avatar" aria-hidden="true"><?= htmlspecialchars($uInitial, ENT_QUOTES, 'UTF-8') ?></span>
+                    <span class="account-name"><?= htmlspecialchars((string) $currentUser['name'], ENT_QUOTES, 'UTF-8') ?></span>
+                    <?php if ($isAdmin): ?>
+                        <span class="role-tag">Admin</span>
                     <?php endif; ?>
                 </div>
-            </div>
-        </header>
-    </div>
+                <button type="button" class="pill-btn" id="logoutBtn">Đăng xuất</button>
+            <?php else: ?>
+                <button type="button" class="glass-btn nav-auth-hide-sm" id="openLoginBtn">Đăng nhập</button>
+                <button type="button" class="pill-btn" id="openRegisterBtn">Bắt đầu</button>
+            <?php endif; ?>
+        </div>
+    </header>
 
-    <main class="container">
-        <section class="hero-section">
-            <div class="hero-grid">
-                <div>
-                    <h1 class="hero-title">Tạo phụ đề tiếng Việt tự động</h1>
-                    <p class="hero-subtitle">
-                    Tải video hoặc tệp ghi âm lên, tự chọn từng lớp xử lý — hệ thống có thể lọc nhạc nền, gắn nhãn
-                        <strong>♪ [Âm nhạc] ♪</strong> / <strong>[Tiếng động vật]</strong>, nhận diện đa ngôn ngữ,
-                        dịch sang tiếng Việt và mở sẵn trình biên tập <strong>.SRT / .VTT</strong> + xuất Hardsub MP4.
-                    </p>
-                </div>
+    <!-- Main Full-Viewport Hero -->
+    <main>
+        <section class="hero-shell" id="upload-bar">
+            <div class="hero-center">
+                <!-- Badge Pill (delay 320ms) -->
+                <p class="hero-badge reveal-block" data-reveal-delay="320" style="--block-y: 1.25rem;">
+                    <span class="hero-badge-dot" aria-hidden="true"></span>
+                    Nhóm 11 • AI Phụ đề tiếng Việt tốc độ cao
+                </p>
 
-                <div class="upload-card">
+                <!-- Heading (word-by-word: delay 480ms, stagger 85ms, dur 720ms, y+26px) -->
+                <h1 class="hero-heading" data-word-reveal data-base-delay="480" data-stagger="85" data-duration="720" data-offset="26">
+                    Phụ đề Tiếng Việt trong Mọi Khung Hình
+                </h1>
+
+                <!-- Sub-line (word-by-word: delay 1150ms, stagger 22ms, dur 600ms, y+14px) -->
+                <p class="hero-subline" data-word-reveal data-base-delay="1150" data-stagger="22" data-duration="600" data-offset="14">
+                    Lọc nhiễu nền, nhận diện âm nhạc &amp; đa ngôn ngữ, tùy chỉnh cỡ chữ, màu nền phụ đề và xuất Hardsub MP4 tốc độ cao.
+                </p>
+
+                <!-- Glass Upload Capsule Form (delay 1450ms) -->
+                <div class="upload-wrap reveal-block" data-reveal-delay="1450" style="--block-y: 1.25rem;">
                     <div id="formAlert" class="form-alert" role="alert" aria-live="polite">
                         <span id="formAlertText"></span>
                     </div>
 
-                    <form id="uploadForm" action="process.php" method="POST" enctype="multipart/form-data" novalidate>
-                        <div class="dropzone" id="dropzone">
-                            <input
-                                type="file"
-                                id="videoInput"
-                                class="dropzone-input"
-                                name="video"
-                                accept=".mp4,.mkv,.avi,.mov,.webm,.m4a,.mp3,.wav,.ogg,.aac"
-                            >
-                            <div class="drop-icon-circle" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <form id="uploadForm" class="upload-form" action="process.php" method="POST" enctype="multipart/form-data" novalidate>
+                        <input
+                            type="file"
+                            id="videoInput"
+                            class="dropzone-input"
+                            name="video"
+                            accept=".mp4,.mkv,.avi,.mov,.webm,.m4a,.mp3,.wav,.ogg,.aac"
+                        >
+
+                        <div class="glass-bar" id="dropzone" role="button" tabindex="0" aria-label="Kéo thả hoặc chọn tệp video / âm thanh">
+                            <button type="button" class="bar-file-trigger" id="pickFileBtn">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                                     <polyline points="17 8 12 3 7 8"/>
                                     <line x1="12" y1="3" x2="12" y2="15"/>
                                 </svg>
-                            </div>
-                            <div class="drop-title">Kéo thả hoặc chọn Video / Âm thanh</div>
-                            <div class="drop-hint">MP4, MKV, AVI, MOV, WebM, M4A, MP3, WAV, OGG, AAC • Tối đa 200 MB</div>
-                            <button type="button" class="btn btn-ghost" id="pickFileBtn">Chọn tệp từ máy</button>
-                            <div>
-                                <div class="file-chip" id="fileChip" aria-live="polite">
-                                    <span id="fileChipText"></span>
-                                </div>
-                            </div>
+                                <span class="bar-file-label" id="barFileLabel">Chọn hoặc kéo thả video / âm thanh (tối đa 200 MB)</span>
+                            </button>
+
+                            <button type="submit" class="pill-btn bar-submit-btn" id="submitBtn">
+                                <span id="submitBtnLabel">Tạo phụ đề</span>
+                            </button>
                         </div>
 
-                        <fieldset class="processing-options">
-                            <legend>Chọn các lớp xử lý</legend>
-                            <label class="processing-option" for="denoiseOption">
-                                <input type="checkbox" id="denoiseOption" name="denoise" value="1" checked>
-                                <span><strong>Khử nhiễu âm thanh</strong><small>Tốn thêm thời gian chuyển đổi âm thanh; bỏ chọn để chạy nhanh hơn.</small></span>
-                            </label>
-                            <label class="processing-option" for="eventsOption">
-                                <input type="checkbox" id="eventsOption" name="detect_events" value="1" checked>
-                                <span><strong>Nhận diện nhạc và tiếng động vật</strong><small>Phân tích âm thanh nền và thêm nhãn sự kiện vào phụ đề.</small></span>
-                            </label>
-                            <label class="processing-option" for="translateOption">
-                                <input type="checkbox" id="translateOption" name="translate" value="1" checked>
-                                <span><strong>Dịch phụ đề sang tiếng Việt</strong><small>Bỏ chọn để giữ nguyên ngôn ngữ được nhận diện.</small></span>
-                            </label>
-                            <label class="processing-option" for="normalizeOption">
-                                <input type="checkbox" id="normalizeOption" name="normalize" value="1">
-                                <span><strong>Làm sạch câu nói nhanh/lặp từ</strong><small>Chuẩn hóa nhẹ văn bản nhận dạng trước khi xuất.</small></span>
-                            </label>
-                        </fieldset>
-
-                        <div class="submit-bar">
-                            <span class="auto-note">Tối ưu Whisper luôn bật; nếu chọn dịch, hệ thống sẽ dịch gộp lô.</span>
-                            <button type="submit" class="btn btn-cyan submit-cta" id="submitBtn">
-                                <span id="submitBtnLabel">Tạo phụ đề ngay</span>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <line x1="5" y1="12" x2="19" y2="12"/>
-                                    <polyline points="12 5 19 12 12 19"/>
+                        <div class="bar-meta-row">
+                            <div class="file-chip" id="fileChip" aria-live="polite">
+                                <span id="fileChipText"></span>
+                            </div>
+                            <span>MP4, MKV, AVI, MOV, WebM, M4A, MP3, WAV</span>
+                            <button type="button" class="options-toggle" id="optionsToggleBtn" aria-expanded="false" aria-controls="processingOptionsDrawer">
+                                Tùy chọn AI
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="6 9 12 15 18 9"/>
                                 </svg>
                             </button>
                         </div>
+
+                        <fieldset class="options-drawer" id="processingOptionsDrawer">
+                            <legend>Chọn các lớp xử lý AI</legend>
+                            <div class="options-grid">
+                                <label class="processing-option" for="denoiseOption">
+                                    <input type="checkbox" id="denoiseOption" name="denoise" value="1" checked>
+                                    <span><strong>Khử nhiễu âm thanh</strong><small>Tốn thêm thời gian chuyển đổi; bỏ chọn để nhanh hơn.</small></span>
+                                </label>
+                                <label class="processing-option" for="eventsOption">
+                                    <input type="checkbox" id="eventsOption" name="detect_events" value="1" checked>
+                                    <span><strong>Nhận diện nhạc &amp; động vật</strong><small>Thêm nhãn ♪ [Âm nhạc] ♪ / [Tiếng động vật].</small></span>
+                                </label>
+                                <label class="processing-option" for="translateOption">
+                                    <input type="checkbox" id="translateOption" name="translate" value="1" checked>
+                                    <span><strong>Dịch sang tiếng Việt</strong><small>Bỏ chọn để giữ nguyên ngôn ngữ gốc.</small></span>
+                                </label>
+                                <label class="processing-option" for="normalizeOption">
+                                    <input type="checkbox" id="normalizeOption" name="normalize" value="1">
+                                    <span><strong>Làm sạch nói nhanh / lặp từ</strong><small>Chuẩn hóa nhẹ văn bản trước khi xuất.</small></span>
+                                </label>
+                            </div>
+                        </fieldset>
                     </form>
 
                     <div id="loading" role="status" aria-live="polite">
-                        <div class="loader-spinner" aria-hidden="true"></div>
-                        <div class="progress-wrap">
-                            <div class="progress-meta">
-                                <span class="loader-text" id="progressStage">Đang chờ xử lý</span>
-                                <span class="progress-percent" id="progressPercent">0%</span>
-                            </div>
-                            <div
-                                class="progress-track"
-                                id="progressTrack"
-                                role="progressbar"
-                                aria-label="Tiến độ xử lý phụ đề"
-                                aria-valuemin="0"
-                                aria-valuemax="100"
-                                aria-valuenow="0"
-                                aria-valuetext="0 phần trăm"
-                            >
-                                <div class="progress-fill" id="progressFill"></div>
-                            </div>
+                        <div class="progress-meta">
+                            <span class="loader-text" id="progressStage">Đang chờ xử lý</span>
+                            <span class="progress-percent" id="progressPercent">0%</span>
+                        </div>
+                        <div
+                            class="progress-track"
+                            id="progressTrack"
+                            role="progressbar"
+                            aria-label="Tiến độ xử lý phụ đề"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            aria-valuenow="0"
+                            aria-valuetext="0 phần trăm"
+                        >
+                            <div class="progress-fill" id="progressFill"></div>
                         </div>
                     </div>
                 </div>
             </div>
+
+            <!-- Footer line (delay 1650ms) -->
+            <footer class="hero-footer reveal-block" data-reveal-delay="1650" style="--block-y: 1.25rem;">
+                © 2026 Subtitle Studio AI — Nhóm 11 (PTPMMNM KHMT18-01). &nbsp;·&nbsp; <a href="admin.php">Quản trị hệ thống</a>
+            </footer>
         </section>
 
-        <section class="features-strip" aria-label="Các lớp xử lý có thể lựa chọn">
-            <article class="feat-card">
-                <h2>Lọc nhạc nền &amp; Tiếng động vật</h2>
-                <p>Bật tùy chọn để nhận diện nhạc nền và tiếng động vật, rồi thêm nhãn <strong>♪ [Âm nhạc] ♪</strong> / <strong>[Tiếng động vật]</strong> vào phụ đề.</p>
-            </article>
-            <article class="feat-card">
-                <h2>Đa ngôn ngữ tự động</h2>
-                <p>Có thể bật/tắt riêng việc nhận diện ngôn ngữ từng câu và dịch sang tiếng Việt; câu tiếng Việt gốc được giữ nguyên.</p>
-            </article>
-            <article class="feat-card">
-                <h2>Biên tập &amp; Xuất Hardsub MP4</h2>
-                <p>Chỉnh sửa trực tiếp câu thoại và mốc thời gian trên trình phát HTML5, lưu đồng bộ <strong>.SRT / .VTT / .TXT</strong> và gắn cứng phụ đề bằng FFmpeg tốc độ cao.</p>
-            </article>
+        <!-- Minimal Glass Features Strip (scroll down with Lenis) -->
+        <section class="details-section" id="features" aria-label="Các tính năng chính">
+            <div class="details-grid">
+                <article class="feat-card">
+                    <h2>Lọc nhạc nền &amp; Tiếng động vật</h2>
+                    <p>Phân tích âm thanh nền để nhận diện đoạn nhạc và tiếng động vật, gắn nhãn <strong>♪ [Âm nhạc] ♪</strong> / <strong>[Tiếng động vật]</strong> chính xác vào dòng phụ đề.</p>
+                </article>
+                <article class="feat-card">
+                    <h2>Đa ngôn ngữ tự động</h2>
+                    <p>Tách và nhận diện ngôn ngữ từng câu, giữ nguyên lời tiếng Việt gốc và dịch gộp lô tốc độ cao các ngôn ngữ khác sang tiếng Việt.</p>
+                </article>
+                <article class="feat-card">
+                    <h2>Tùy chỉnh giao diện &amp; Hardsub</h2>
+                    <p>Điều chỉnh trực tiếp cỡ chữ, màu chữ, màu nền và độ trong nền phụ đề; lưu đồng bộ <strong>.SRT / .VTT / .TXT</strong> và xuất MP4 Hardsub bằng FFmpeg.</p>
+                </article>
+            </div>
         </section>
     </main>
-
-    <footer class="site-footer container">
-        Subtitle Studio AI — Nhóm 11 (PTPMMNM KHMT18-01) • <a href="admin.php">Trang quản trị Admin</a>
-    </footer>
 
     <!-- Modal Đăng nhập / Đăng ký -->
     <div id="authModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
@@ -741,7 +982,7 @@ analytics_track_visit('index.php', $currentUser);
                     <label for="loginPassword">Mật khẩu</label>
                     <input type="password" id="loginPassword" class="glass-input" placeholder="Nhập mật khẩu" required autocomplete="current-password">
                 </div>
-                <button type="submit" class="btn btn-cyan" id="loginSubmitBtn" style="width:100%;">Đăng nhập</button>
+                <button type="submit" class="pill-btn" id="loginSubmitBtn" style="width:100%; margin-top:0.35rem;">Đăng nhập</button>
             </form>
 
             <form id="registerForm" style="display:none;" novalidate>
@@ -757,38 +998,99 @@ analytics_track_visit('index.php', $currentUser);
                     <label for="regPassword">Mật khẩu (tối thiểu 6 ký tự)</label>
                     <input type="password" id="regPassword" class="glass-input" placeholder="Tạo mật khẩu" required autocomplete="new-password">
                 </div>
-                <button type="submit" class="btn btn-cyan" id="registerSubmitBtn" style="width:100%;">Tạo tài khoản</button>
+                <button type="submit" class="pill-btn" id="registerSubmitBtn" style="width:100%; margin-top:0.35rem;">Tạo tài khoản</button>
             </form>
         </div>
     </div>
 
+    <script src="assets/flow-field.js"></script>
+    <script src="assets/flowstate-fluid.js"></script>
+    <script src="assets/flowstate-buttons.js" defer></script>
+    <script type="module">
+        import Lenis from "lenis";
+        const lenis = new Lenis({ smoothWheel: true });
+        function raf(t) {
+            lenis.raf(t);
+            requestAnimationFrame(raf);
+        }
+        requestAnimationFrame(raf);
+    </script>
     <script>
+        // Mount ThreeUI PortalFieldCollection (variant: "flow-field")
+        const flowFieldCanvas = document.getElementById('flowFieldCanvas');
+        if (flowFieldCanvas && typeof mountFlowField === 'function') {
+            mountFlowField(flowFieldCanvas, {
+                speed: 1.00,
+                size: 1.00,
+                length: 1.00,
+                density: 1.00,
+                opacity: 1.00,
+                hue: 0,
+                saturation: 1.00,
+                brightness: 1.00
+            });
+        }
+        // Mount interactive mouse-only fluid ink trails over Flow Field
+        const fluidInkCanvas = document.getElementById('fluidInkCanvas');
+        if (fluidInkCanvas && typeof fluidSimulation === 'function') {
+            fluidSimulation(fluidInkCanvas, { interactiveOnly: true, overlay: true });
+        }
+
+        // Flowstate Staggered Entrance & Word-by-Word Spring Reveals
+        (function initFlowstateReveals() {
+            const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const wordContainers = Array.from(document.querySelectorAll('[data-word-reveal]'));
+            const blocks = Array.from(document.querySelectorAll('.reveal-block'));
+
+            wordContainers.forEach((el) => {
+                const text = (el.textContent || '').trim().replace(/\s+/g, ' ');
+                const baseDelay = Number(el.dataset.baseDelay || 480);
+                const stagger = Number(el.dataset.stagger || 80);
+                const duration = Number(el.dataset.duration || 700);
+                const offset = Number(el.dataset.offset || 24);
+                el.textContent = '';
+
+                const words = text.split(' ');
+                words.forEach((word, idx) => {
+                    const span = document.createElement('span');
+                    span.className = 'reveal-word' + (prefersReduced ? ' is-in' : '');
+                    span.textContent = word;
+                    span.style.setProperty('--word-y', `${offset}px`);
+                    span.style.transitionDuration = `${duration}ms`;
+                    span.style.transitionDelay = `${baseDelay + idx * stagger}ms`;
+                    el.appendChild(span);
+                    if (idx < words.length - 1) {
+                        el.appendChild(document.createTextNode(' '));
+                    }
+                });
+            });
+
+            if (prefersReduced) {
+                blocks.forEach((b) => b.classList.add('is-in'));
+                return;
+            }
+
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    blocks.forEach((b) => {
+                        const delay = Number(b.dataset.revealDelay || 0);
+                        b.style.transitionDelay = `${delay}ms`;
+                        b.classList.add('is-in');
+                    });
+                    document.querySelectorAll('.reveal-word').forEach((w) => w.classList.add('is-in'));
+                });
+            });
+        })();
+
         const ALLOWED_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'm4a', 'mp3', 'wav', 'ogg', 'aac'];
         const MAX_SIZE_BYTES = 200 * 1024 * 1024;
         let currentCsrfToken = <?= json_encode($csrfToken, JSON_UNESCAPED_SLASHES) ?>;
-
-        // Nền video toggle
-        const bgVideo = document.getElementById('bgWallpaperVideo');
-        const toggleBgBtn = document.getElementById('toggleBgBtn');
-        const bgIconPause = document.getElementById('bgIconPause');
-        const bgIconPlay = document.getElementById('bgIconPlay');
-        if (bgVideo && toggleBgBtn) {
-            const syncBg = (playing) => {
-                toggleBgBtn.setAttribute('aria-pressed', String(playing));
-                if (bgIconPause) bgIconPause.style.display = playing ? 'block' : 'none';
-                if (bgIconPlay) bgIconPlay.style.display = playing ? 'none' : 'block';
-            };
-            bgVideo.play().then(() => syncBg(true)).catch(() => syncBg(!bgVideo.paused));
-            toggleBgBtn.addEventListener('click', () => {
-                if (bgVideo.paused) { bgVideo.play().catch(() => {}); syncBg(true); }
-                else { bgVideo.pause(); syncBg(false); }
-            });
-        }
 
         // Upload & Drag-drop
         const dropzone = document.getElementById('dropzone');
         const videoInput = document.getElementById('videoInput');
         const pickFileBtn = document.getElementById('pickFileBtn');
+        const barFileLabel = document.getElementById('barFileLabel');
         const fileChip = document.getElementById('fileChip');
         const fileChipText = document.getElementById('fileChipText');
         const formAlert = document.getElementById('formAlert');
@@ -801,6 +1103,15 @@ analytics_track_visit('index.php', $currentUser);
         const progressFill = document.getElementById('progressFill');
         const progressPercent = document.getElementById('progressPercent');
         const progressStage = document.getElementById('progressStage');
+        const optionsToggleBtn = document.getElementById('optionsToggleBtn');
+        const optionsDrawer = document.getElementById('processingOptionsDrawer');
+
+        if (optionsToggleBtn && optionsDrawer) {
+            optionsToggleBtn.addEventListener('click', () => {
+                const isOpen = optionsDrawer.classList.toggle('open');
+                optionsToggleBtn.setAttribute('aria-expanded', String(isOpen));
+            });
+        }
 
         function setProgress(percent, stage) {
             const safePercent = Math.min(100, Math.max(0, Number(percent) || 0));
@@ -833,18 +1144,43 @@ analytics_track_visit('index.php', $currentUser);
             return '';
         }
         function updateSelectedFile(file) {
-            if (!file) { fileChip.classList.remove('visible'); fileChipText.textContent = ''; return; }
+            if (!file) {
+                fileChip.classList.remove('visible');
+                fileChipText.textContent = '';
+                barFileLabel.textContent = 'Chọn hoặc kéo thả video / âm thanh (tối đa 200 MB)';
+                barFileLabel.classList.remove('has-file');
+                return;
+            }
             const err = validateFile(file);
-            if (err) { fileChip.classList.remove('visible'); showAlert(err); return; }
+            if (err) {
+                fileChip.classList.remove('visible');
+                showAlert(err);
+                return;
+            }
             clearAlert();
             const mb = (file.size / (1024 * 1024)).toFixed(2);
-            fileChipText.textContent = `Đã chọn: ${file.name} (${mb} MB)`;
+            barFileLabel.textContent = file.name;
+            barFileLabel.classList.add('has-file');
+            fileChipText.textContent = `Đã chọn • ${mb} MB`;
             fileChip.classList.add('visible');
         }
 
-        pickFileBtn.addEventListener('click', () => videoInput.click());
+        pickFileBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            videoInput.click();
+        });
         dropzone.addEventListener('click', (e) => {
-            if (e.target !== pickFileBtn && !pickFileBtn.contains(e.target)) videoInput.click();
+            if (e.target !== submitBtn && !submitBtn.contains(e.target)) {
+                videoInput.click();
+            }
+        });
+        dropzone.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                if (document.activeElement === dropzone) {
+                    e.preventDefault();
+                    videoInput.click();
+                }
+            }
         });
         videoInput.addEventListener('change', () => updateSelectedFile(videoInput.files && videoInput.files[0]));
         ['dragenter', 'dragover'].forEach(evt => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add('dragover'); }));
@@ -910,14 +1246,14 @@ analytics_track_visit('index.php', $currentUser);
             } catch (error) {
                 loadingBox.classList.remove('visible');
                 submitBtn.disabled = false;
-                submitBtnLabel.textContent = 'Tạo phụ đề ngay';
+                submitBtnLabel.textContent = 'Tạo phụ đề';
                 showAlert(error instanceof Error ? error.message : 'Đã xảy ra lỗi khi xử lý tệp.');
             }
         });
         window.addEventListener('pageshow', () => {
             loadingBox.classList.remove('visible');
             submitBtn.disabled = false;
-            submitBtnLabel.textContent = 'Tạo phụ đề ngay';
+            submitBtnLabel.textContent = 'Tạo phụ đề';
         });
 
         // Auth Modal Controller

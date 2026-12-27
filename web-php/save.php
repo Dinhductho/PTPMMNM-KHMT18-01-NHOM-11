@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/subtitle_style.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -85,6 +86,22 @@ if (file_put_contents($uploadDir . "{$id}.vtt", $newVttContent) === false) {
 }
 $newTxtContent = $txtBlocks ? (implode("\n\n", $txtBlocks) . "\n") : '';
 @file_put_contents($uploadDir . "{$id}.txt", $newTxtContent);
+
+// Lưu tùy chỉnh giao diện phụ đề (cỡ chữ, màu chữ, màu nền, độ trong nền) nếu được gửi kèm
+$hasStyleInput = isset($_POST['style_font_size'])
+    || isset($_POST['style_text_color'])
+    || isset($_POST['style_bg_color'])
+    || isset($_POST['style_bg_opacity']);
+if ($hasStyleInput) {
+    $currentStyle = subtitle_style_load($uploadDir, $id);
+    $updatedStyle = subtitle_style_normalize([
+        'font_size' => $_POST['style_font_size'] ?? $currentStyle['font_size'],
+        'text_color' => $_POST['style_text_color'] ?? $currentStyle['text_color'],
+        'bg_color' => $_POST['style_bg_color'] ?? $currentStyle['bg_color'],
+        'bg_opacity' => $_POST['style_bg_opacity'] ?? $currentStyle['bg_opacity'],
+    ], $currentStyle);
+    subtitle_style_save($uploadDir, $id, $updatedStyle);
+}
 
 // Đồng bộ nhẹ thay đổi về SQLite (không làm chậm thao tác lưu)
 $syncPayload = json_encode(['cues' => $dbCues, 'file_ext' => $ext], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

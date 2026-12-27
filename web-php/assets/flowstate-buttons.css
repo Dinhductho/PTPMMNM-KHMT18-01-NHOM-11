@@ -1,0 +1,386 @@
+/* Flowstate Interactive Button Motion System — 60fps GPU-accelerated */
+:root {
+    --fs-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --fs-snap: cubic-bezier(0.34, 1.45, 0.64, 1);
+    --fs-glow-light: rgba(255, 255, 255, 0.24);
+    --fs-glow-dark: rgba(103, 232, 249, 0.28);
+}
+
+/* Base interactive surface upgrade */
+.pill-btn,
+.glass-btn,
+.options-toggle,
+.auth-tab-btn,
+.modal-close,
+.btn,
+.back-link,
+.cue-seek-btn,
+.btn-del,
+.style-mini-btn {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    --mx: 50%;
+    --my: 50%;
+    --mag-x: 0px;
+    --mag-y: 0px;
+    --lift-y: 0px;
+    --press-scale: 1;
+    transform: translate3d(var(--mag-x), calc(var(--mag-y) + var(--lift-y)), 0) scale(var(--press-scale));
+    transition:
+        transform 280ms var(--fs-spring),
+        background-color 180ms var(--fs-spring),
+        border-color 180ms var(--fs-spring),
+        box-shadow 260ms var(--fs-spring),
+        color 180ms var(--fs-spring),
+        opacity 180ms ease;
+    will-change: transform;
+}
+
+/* Keep icon/text always above sheen & ripple layers */
+.pill-btn > *,
+.glass-btn > *,
+.options-toggle > *,
+.btn > *,
+.back-link > *,
+.cue-seek-btn > *,
+.btn-del > *,
+.style-mini-btn > * {
+    position: relative;
+    z-index: 2;
+}
+
+/* Radial cursor-follow spotlight inside button */
+.pill-btn::before,
+.glass-btn::before,
+.options-toggle::before,
+.btn::before,
+.back-link::before,
+.cue-seek-btn::before,
+.style-mini-btn::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(
+        95px circle at var(--mx) var(--my),
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(103, 232, 249, 0.14) 38%,
+        transparent 72%
+    );
+    transition: opacity 220ms ease;
+}
+
+.pill-btn::before,
+.btn-export::before {
+    background: radial-gradient(
+        95px circle at var(--mx) var(--my),
+        rgba(103, 232, 249, 0.34) 0%,
+        rgba(129, 140, 248, 0.2) 45%,
+        transparent 75%
+    );
+}
+
+/* Specular diagonal light sheen sweep */
+.pill-btn::after,
+.glass-btn::after,
+.options-toggle::after,
+.btn::after,
+.back-link::after,
+.cue-seek-btn::after,
+.style-mini-btn::after {
+    content: "";
+    position: absolute;
+    top: -10%;
+    left: -135%;
+    width: 68%;
+    height: 120%;
+    z-index: 1;
+    pointer-events: none;
+    transform: skewX(-22deg);
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.36) 50%,
+        transparent 100%
+    );
+    transition: left 620ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.pill-btn::after,
+.btn-export::after {
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.65) 48%,
+        rgba(103, 232, 249, 0.38) 65%,
+        transparent 100%
+    );
+}
+
+/* Hover & Active tactile physics */
+.pill-btn:hover:not(:disabled),
+.glass-btn:hover:not(:disabled),
+.options-toggle:hover:not(:disabled),
+.btn:hover:not(:disabled),
+.back-link:hover,
+.cue-seek-btn:hover,
+.style-mini-btn:hover:not(:disabled) {
+    --lift-y: -2px;
+    --press-scale: 1.022;
+}
+
+.pill-btn:hover:not(:disabled)::before,
+.glass-btn:hover:not(:disabled)::before,
+.options-toggle:hover:not(:disabled)::before,
+.btn:hover:not(:disabled)::before,
+.back-link:hover::before,
+.cue-seek-btn:hover::before,
+.style-mini-btn:hover:not(:disabled)::before {
+    opacity: 1;
+}
+
+.pill-btn:hover:not(:disabled)::after,
+.glass-btn:hover:not(:disabled)::after,
+.options-toggle:hover:not(:disabled)::after,
+.btn:hover:not(:disabled)::after,
+.back-link:hover::after,
+.cue-seek-btn:hover::after,
+.style-mini-btn:hover:not(:disabled)::after {
+    left: 145%;
+}
+
+.pill-btn:hover:not(:disabled),
+.btn-export:hover:not(:disabled) {
+    box-shadow: 0 10px 28px rgba(103, 232, 249, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.glass-btn:hover:not(:disabled),
+.btn-add:hover:not(:disabled),
+.btn-srt:hover:not(:disabled),
+.btn-ghost:hover:not(:disabled),
+.btn-save:hover:not(:disabled),
+.back-link:hover,
+.style-mini-btn:hover:not(:disabled) {
+    box-shadow: 0 8px 24px rgba(103, 232, 249, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.pill-btn:active:not(:disabled),
+.glass-btn:active:not(:disabled),
+.options-toggle:active:not(:disabled),
+.btn:active:not(:disabled),
+.back-link:active,
+.cue-seek-btn:active,
+.btn-del:active,
+.style-mini-btn:active:not(:disabled),
+.auth-tab-btn:active,
+.modal-close:active {
+    --lift-y: 0.5px;
+    --press-scale: 0.945;
+    transition-duration: 95ms;
+}
+
+/* Delete button crisp wobble */
+.btn-del:hover {
+    --lift-y: -1.5px;
+    --press-scale: 1.07;
+    box-shadow: 0 6px 18px rgba(248, 113, 113, 0.24);
+}
+.btn-del svg {
+    transition: transform 280ms var(--fs-snap);
+}
+.btn-del:hover svg {
+    animation: fsTrashShake 360ms var(--fs-spring);
+}
+@keyframes fsTrashShake {
+    0% { transform: rotate(0deg) scale(1); }
+    28% { transform: rotate(-14deg) scale(1.1); }
+    62% { transform: rotate(10deg) scale(1.08); }
+    100% { transform: rotate(0deg) scale(1.06); }
+}
+
+/* Icon directional micro-motion */
+.back-link svg,
+.btn svg,
+.cue-seek-btn svg,
+.modal-close svg {
+    transition: transform 260ms var(--fs-spring);
+}
+.back-link:hover svg {
+    transform: translateX(-3px);
+}
+.cue-seek-btn:hover svg {
+    transform: translateX(2px) scale(1.14);
+}
+.btn-add:hover svg {
+    transform: rotate(90deg) scale(1.12);
+}
+.btn-save:hover svg {
+    transform: translateY(-1.5px) scale(1.1);
+}
+.btn-srt:hover svg {
+    transform: translateY(1.5px) scale(1.08);
+}
+.btn-export:hover svg {
+    transform: scale(1.12);
+}
+.modal-close:hover {
+    transform: rotate(90deg) scale(1.06);
+}
+
+/* Nav center pill animated underline */
+.nav-center-pill a {
+    position: relative;
+    padding: 0.25rem 0;
+}
+.nav-center-pill a::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -2px;
+    height: 1.5px;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #67e8f9, #e879f9);
+    transform: scaleX(0);
+    transform-origin: center;
+    opacity: 0;
+    transition: transform 260ms var(--fs-spring), opacity 220ms ease;
+}
+.nav-center-pill a:hover::after {
+    transform: scaleX(1);
+    opacity: 1;
+}
+
+/* Primary CTA subtle breathing glow */
+#submitBtn:not(:disabled),
+#openExportModalBtn:not(:disabled) {
+    animation: fsCtaHalo 3.6s ease-in-out infinite;
+}
+@keyframes fsCtaHalo {
+    0%, 100% {
+        box-shadow: 0 2px 10px rgba(255, 255, 255, 0.14), 0 0 0 0 rgba(103, 232, 249, 0);
+    }
+    50% {
+        box-shadow: 0 4px 18px rgba(103, 232, 249, 0.28), 0 0 0 4px rgba(103, 232, 249, 0.08);
+    }
+}
+#submitBtn:hover:not(:disabled),
+#openExportModalBtn:hover:not(:disabled) {
+    animation: none;
+}
+
+/* Swatch interactive pop */
+.style-swatch {
+    transition: transform 240ms var(--fs-snap), border-color 160ms ease, box-shadow 200ms ease;
+}
+.style-swatch:hover {
+    transform: scale(1.24);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.45), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+.style-swatch:active {
+    transform: scale(0.92);
+}
+
+/* Pulse Save button gently when there are unsaved changes */
+.btn-save.has-unsaved-pulse {
+    border-color: rgba(252, 211, 77, 0.65);
+    color: #fef3c7;
+    animation: fsSavePulse 2.1s ease-in-out infinite;
+}
+@keyframes fsSavePulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(252, 211, 77, 0.28); }
+    50% { box-shadow: 0 0 0 6px rgba(252, 211, 77, 0); }
+}
+
+/* Expanding Liquid Click Ripple */
+.fs-btn-ripple {
+    position: absolute;
+    border-radius: 9999px;
+    pointer-events: none;
+    z-index: 1;
+    transform: translate(-50%, -50%) scale(0);
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.55) 0%, rgba(103, 232, 249, 0.28) 55%, transparent 100%);
+    animation: fsRippleExpand 580ms var(--fs-spring) forwards;
+}
+.pill-btn .fs-btn-ripple,
+.btn-export .fs-btn-ripple {
+    background: radial-gradient(circle, rgba(103, 232, 249, 0.5) 0%, rgba(129, 140, 248, 0.26) 55%, transparent 100%);
+}
+.btn-del .fs-btn-ripple {
+    background: radial-gradient(circle, rgba(252, 165, 165, 0.52) 0%, rgba(239, 68, 68, 0.22) 60%, transparent 100%);
+}
+@keyframes fsRippleExpand {
+    0% {
+        opacity: 0.9;
+        transform: translate(-50%, -50%) scale(0);
+    }
+    100% {
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(1);
+    }
+}
+
+/* Refined dark translucent scrollbars */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.34);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+
+/* Accessibility: honor prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+    .pill-btn,
+    .glass-btn,
+    .options-toggle,
+    .btn,
+    .back-link,
+    .cue-seek-btn,
+    .btn-del,
+    .style-mini-btn,
+    .style-swatch,
+    #submitBtn,
+    #openExportModalBtn,
+    .btn-save.has-unsaved-pulse {
+        animation: none !important;
+        transition: none !important;
+        transform: none !important;
+    }
+    .pill-btn::before,
+    .pill-btn::after,
+    .glass-btn::before,
+    .glass-btn::after,
+    .btn::before,
+    .btn::after,
+    .back-link::before,
+    .back-link::after,
+    .cue-seek-btn::before,
+    .cue-seek-btn::after,
+    .style-mini-btn::before,
+    .style-mini-btn::after,
+    .options-toggle::before,
+    .options-toggle::after,
+    .fs-btn-ripple {
+        display: none !important;
+    }
+}

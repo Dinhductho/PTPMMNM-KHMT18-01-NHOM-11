@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/includes/subtitle_style.php';
+
 $allowedExtensions = ['mp4', 'mkv', 'avi', 'mov', 'webm'];
 $id = preg_replace('/[^a-zA-Z0-9_]/', '', $_GET['id'] ?? '');
 $ext = preg_replace('/[^a-zA-Z0-9]/', '', strtolower($_GET['ext'] ?? 'mp4'));
@@ -48,12 +50,23 @@ $inputName = basename($inputVideo);
 $srtName = basename($srtFile);
 $outputName = basename($outputVideo);
 
+// Nạp style đã lưu và cho phép ghi đè trực tiếp qua query parameters đã kiểm định nghiêm ngặt
+$savedStyle = subtitle_style_load($uploadDir, $id);
+$exportStyle = subtitle_style_normalize([
+    'font_size' => $_GET['font_size'] ?? $savedStyle['font_size'],
+    'text_color' => $_GET['text_color'] ?? $savedStyle['text_color'],
+    'bg_color' => $_GET['bg_color'] ?? $savedStyle['bg_color'],
+    'bg_opacity' => $_GET['bg_opacity'] ?? $savedStyle['bg_opacity'],
+], $savedStyle);
+$forceStyle = subtitle_style_to_ffmpeg_force_style($exportStyle);
+$subtitleFilter = 'subtitles=' . $srtName . ":force_style='" . $forceStyle . "'";
+
 // Bất biến Windows libass: chdir($uploadDir) + basename() + escapeshellarg()
 $renderStart = microtime(true);
 chdir($uploadDir);
 $command = escapeshellarg($ffmpegPath) . ' -y -threads 0 -i '
     . escapeshellarg($inputName)
-    . ' -vf ' . escapeshellarg('subtitles=' . $srtName)
+    . ' -vf ' . escapeshellarg($subtitleFilter)
     . ' -c:v libx264 -preset ultrafast -crf 23 -movflags +faststart -c:a copy '
     . escapeshellarg($outputName)
     . ' 2>&1';
@@ -83,6 +96,7 @@ if ($returnCode === 0 && file_exists($outputVideo)) {
     header('Content-Disposition: attachment; filename="' . basename($outputVideo) . '"');
     header('Content-Length: ' . (string) filesize($outputVideo));
     header('X-Render-Elapsed-Sec: ' . (string) $renderElapsedSec);
+    header('X-Subtitle-Style: ' . json_encode($exportStyle, JSON_UNESCAPED_SLASHES));
     header('Cache-Control: no-store');
     readfile($outputVideo);
     exit;

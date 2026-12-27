@@ -1,0 +1,248 @@
+/* Liquid Glass Design Layer — Refractive Translucent Surfaces over Flow Field + Fluid Ink */
+:root {
+    --lg-fill: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.14) 0%,
+        rgba(255, 255, 255, 0.04) 45%,
+        rgba(255, 255, 255, 0.09) 100%
+    );
+    --lg-fill-deep: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.11) 0%,
+        rgba(12, 12, 16, 0.42) 48%,
+        rgba(255, 255, 255, 0.07) 100%
+    );
+    --lg-fill-pill: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.18) 0%,
+        rgba(255, 255, 255, 0.06) 55%,
+        rgba(255, 255, 255, 0.12) 100%
+    );
+    --lg-border: rgba(255, 255, 255, 0.24);
+    --lg-border-strong: rgba(255, 255, 255, 0.36);
+    --lg-blur: blur(22px) saturate(185%);
+    --lg-blur-heavy: blur(28px) saturate(200%);
+    --lg-rim:
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.10),
+        inset 1px 0 0 rgba(255, 255, 255, 0.16),
+        inset -1px 0 0 rgba(255, 255, 255, 0.06);
+    --lg-shadow: 0 20px 54px rgba(0, 0, 0, 0.42), var(--lg-rim);
+    --lg-shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.28), var(--lg-rim);
+}
+
+/* Interactive transparent Fluid Ink overlay sitting cleanly between Flow Field and UI */
+.fluid-ink-overlay {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+    display: block;
+    background: transparent !important;
+    mix-blend-mode: screen;
+    opacity: 0.92;
+}
+
+/* Keep scrim gentle so Flow Field (amber/gold/coral) and mouse ink swirls stay vibrant */
+.fluid-scrim,
+.bg-video-scrim {
+    z-index: 1 !important;
+    background: radial-gradient(
+        115% 95% at 50% 46%,
+        rgba(10, 10, 10, 0.34) 0%,
+        rgba(10, 10, 10, 0.24) 30%,
+        rgba(10, 10, 10, 0.12) 60%,
+        rgba(10, 10, 10, 0.02) 100%
+    ) !important;
+}
+
+/* Liquid Glass Main Panels */
+.nav-center-pill,
+.hero-badge,
+.glass-bar,
+.feat-card,
+.options-drawer,
+#loading,
+.topbar,
+.video-panel,
+.style-panel,
+.editor-panel,
+.sub-item,
+.style-preview-stage,
+.modal-dialog {
+    background: var(--lg-fill-deep) !important;
+    backdrop-filter: var(--lg-blur) !important;
+    -webkit-backdrop-filter: var(--lg-blur) !important;
+    border-color: var(--lg-border) !important;
+    box-shadow: var(--lg-shadow) !important;
+}
+
+/* Lighter translucent glass for floating pills & badges */
+.nav-center-pill,
+.hero-badge,
+.glass-bar,
+.account-pill,
+.pill,
+.options-toggle {
+    background: var(--lg-fill-pill) !important;
+    border-color: var(--lg-border) !important;
+    box-shadow: var(--lg-shadow-soft) !important;
+}
+
+/* Subtle glass rim highlight on secondary buttons (no pseudo-element conflict with flowstate-buttons.css) */
+.glass-btn,
+.back-link,
+.btn-save,
+.btn-add,
+.btn-srt,
+.btn-ghost,
+.style-mini-btn {
+    background: var(--lg-fill) !important;
+    backdrop-filter: blur(18px) saturate(180%) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+    border-color: var(--lg-border) !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), var(--lg-rim) !important;
+}
+
+/* Elevated White Liquid Glass Primary CTA pills */
+.pill-btn,
+.btn-export {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(235, 238, 248, 0.92) 100%) !important;
+    color: #1f2026 !important;
+    box-shadow:
+        0 8px 26px rgba(0, 0, 0, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 1),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.08) !important;
+}
+
+/* Heavy frost on modal overlays */
+.modal-dialog {
+    background: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.14) 0%,
+        rgba(12, 14, 24, 0.62) 50%,
+        rgba(255, 255, 255, 0.08) 100%
+    ) !important;
+    backdrop-filter: var(--lg-blur-heavy) !important;
+    -webkit-backdrop-filter: var(--lg-blur-heavy) !important;
+    border-color: var(--lg-border-strong) !important;
+}
+
+/* Soft refractive sheen stripe across large glass containers */
+.video-panel,
+.style-panel,
+.editor-panel,
+.feat-card,
+.glass-bar,
+.options-drawer,
+.modal-dialog {
+    position: relative;
+    overflow: hidden;
+}
+
+.video-panel::after,
+.style-panel::after,
+.editor-panel::after,
+.feat-card::after,
+.glass-bar::after,
+.options-drawer::after,
+.modal-dialog::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: linear-gradient(
+        125deg,
+        rgba(255, 255, 255, 0.18) 0%,
+        rgba(255, 255, 255, 0.04) 24%,
+        transparent 50%,
+        rgba(255, 255, 255, 0.05) 100%
+    );
+    z-index: 0;
+}
+
+.video-panel > *,
+.style-panel > *,
+.editor-panel > *,
+.feat-card > *,
+.glass-bar > *,
+.options-drawer > *,
+.modal-dialog > * {
+    position: relative;
+    z-index: 1;
+}
+
+/* Glass lift on feature cards & cue cards */
+.feat-card:hover,
+.sub-item:hover {
+    border-color: var(--lg-border-strong) !important;
+    background: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.16) 0%,
+        rgba(18, 18, 24, 0.44) 55%,
+        rgba(255, 255, 255, 0.10) 100%
+    ) !important;
+}
+
+.sub-item {
+    border-radius: 16px !important;
+}
+.sub-item.active-cue {
+    border-color: rgba(212, 165, 116, 0.72) !important;
+    box-shadow:
+        0 0 0 1px rgba(212, 165, 116, 0.35),
+        0 14px 36px rgba(0, 0, 0, 0.36),
+        var(--lg-rim) !important;
+}
+
+/* Translucent Liquid Glass inputs inside editor & modals */
+.search-box,
+.time-input,
+.text-input,
+.glass-input {
+    background: rgba(10, 10, 14, 0.36) !important;
+    backdrop-filter: blur(12px) saturate(160%);
+    -webkit-backdrop-filter: blur(12px) saturate(160%);
+    border-color: rgba(255, 255, 255, 0.2) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.search-box:focus-visible,
+.time-input:focus-visible,
+.text-input:focus-visible,
+.glass-input:focus {
+    background: rgba(10, 10, 14, 0.52) !important;
+    border-color: rgba(255, 255, 255, 0.48) !important;
+}
+
+/* Preserve full readability of subtitle preview box */
+.style-preview-stage {
+    background: linear-gradient(
+        135deg,
+        rgba(10, 10, 14, 0.55) 0%,
+        rgba(212, 165, 116, 0.16) 50%,
+        rgba(224, 120, 80, 0.16) 100%
+    ) !important;
+}
+
+/* Ensure header/main sit cleanly above fluid ink overlay */
+.page-shell,
+.site-header-wrap,
+main,
+.top-nav,
+.hero-shell {
+    position: relative;
+    z-index: 2;
+}
+.top-nav {
+    position: fixed;
+    z-index: 20;
+}
+
+/* Make sure editor topbar floats above scrolling content nicely */
+.topbar {
+    position: relative;
+    z-index: 5;
+}
