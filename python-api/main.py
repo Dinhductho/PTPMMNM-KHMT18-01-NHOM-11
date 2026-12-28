@@ -173,7 +173,7 @@ def transcribe_human_speech(
         if source_lang and source_lang not in ("auto", "mixed"):
             whisper_kwargs["language"] = source_lang
 
-        if use_batched:
+        if use_batched and use_vad:
             pipeline = get_batched_pipeline(whisper_model)
             batched_kwargs = dict(whisper_kwargs)
             batched_kwargs["batch_size"] = batch_size
