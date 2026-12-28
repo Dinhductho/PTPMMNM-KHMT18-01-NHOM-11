@@ -538,12 +538,37 @@ analytics_track_visit('index.php', $currentUser);
             align-items: baseline;
             justify-content: space-between;
             gap: 0.75rem;
-            margin-bottom: 0.55rem;
+            margin-bottom: 0.25rem;
             font-size: 0.82rem;
             color: var(--body-muted);
         }
         .loader-text { color: var(--heading); font-weight: 500; }
         .progress-percent { color: var(--heading); font-weight: 500; font-variant-numeric: tabular-nums; }
+        .progress-stage-wrap {
+            position: relative;
+            padding-top: 2.35rem;
+        }
+        .progress-cat-runner {
+            --progress-pct: 0%;
+            position: absolute;
+            left: clamp(27px, var(--progress-pct), calc(100% - 27px));
+            bottom: 0.36rem;
+            transform: translateX(-50%);
+            pointer-events: none;
+            user-select: none;
+            transition: left 320ms var(--ease-entrance);
+            will-change: left;
+            z-index: 2;
+        }
+        .progress-cat-gif {
+            display: block;
+            width: 54px;
+            height: 36px;
+            object-fit: contain;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            filter: drop-shadow(0 3px 8px rgba(103, 232, 249, 0.35));
+        }
         .progress-track {
             height: 0.42rem;
             border-radius: 9999px;
@@ -781,7 +806,7 @@ analytics_track_visit('index.php', $currentUser);
         }
         @media (prefers-reduced-motion: reduce) {
             .reveal-word, .reveal-block { opacity: 1 !important; transform: none !important; transition: none !important; }
-            .progress-fill { transition: none; }
+            .progress-fill, .progress-cat-runner { transition: none; }
         }
     </style>
     <link rel="stylesheet" href="assets/flowstate-buttons.css">
@@ -915,17 +940,22 @@ analytics_track_visit('index.php', $currentUser);
                             <span class="loader-text" id="progressStage">Đang chờ xử lý</span>
                             <span class="progress-percent" id="progressPercent">0%</span>
                         </div>
-                        <div
-                            class="progress-track"
-                            id="progressTrack"
-                            role="progressbar"
-                            aria-label="Tiến độ xử lý phụ đề"
-                            aria-valuemin="0"
-                            aria-valuemax="100"
-                            aria-valuenow="0"
-                            aria-valuetext="0 phần trăm"
-                        >
-                            <div class="progress-fill" id="progressFill"></div>
+                        <div class="progress-stage-wrap">
+                            <div class="progress-cat-runner" id="progressCatRunner" aria-hidden="true">
+                                <img src="assets/cat-walking.gif" alt="" class="progress-cat-gif" width="54" height="36">
+                            </div>
+                            <div
+                                class="progress-track"
+                                id="progressTrack"
+                                role="progressbar"
+                                aria-label="Tiến độ xử lý phụ đề"
+                                aria-valuemin="0"
+                                aria-valuemax="100"
+                                aria-valuenow="0"
+                                aria-valuetext="0 phần trăm"
+                            >
+                                <div class="progress-fill" id="progressFill"></div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1097,6 +1127,7 @@ analytics_track_visit('index.php', $currentUser);
         const loadingBox = document.getElementById('loading');
         const progressTrack = document.getElementById('progressTrack');
         const progressFill = document.getElementById('progressFill');
+        const progressCatRunner = document.getElementById('progressCatRunner');
         const progressPercent = document.getElementById('progressPercent');
         const progressStage = document.getElementById('progressStage');
         const optionsToggleBtn = document.getElementById('optionsToggleBtn');
@@ -1114,6 +1145,9 @@ analytics_track_visit('index.php', $currentUser);
             progressTrack.setAttribute('aria-valuenow', String(safePercent));
             progressTrack.setAttribute('aria-valuetext', `${safePercent} phần trăm`);
             progressFill.style.width = `${safePercent}%`;
+            if (progressCatRunner) {
+                progressCatRunner.style.setProperty('--progress-pct', `${safePercent}%`);
+            }
             progressPercent.textContent = `${safePercent}%`;
             progressStage.textContent = stage || 'Đang xử lý';
         }
