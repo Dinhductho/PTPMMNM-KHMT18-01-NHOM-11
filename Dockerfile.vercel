@@ -1,4 +1,4 @@
-# Vercel Container Runtime (PHP 8.3 + FastAPI + Faster-Whisper + FFmpeg)
+# Vercel & Cloud Container Runtime (PHP 8.3 + FastAPI + Faster-Whisper + FFmpeg)
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -20,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     php8.3-cli \
     php8.3-curl \
     php8.3-common \
+    php8.3-mbstring \
     python3 \
     python3-pip \
     python3-venv \
@@ -35,11 +36,10 @@ RUN python3 -m venv /opt/venv \
 
 COPY python-api /app/python-api
 COPY web-php /app/web-php
-COPY database /app/database
 COPY docker/start.sh /app/start.sh
 
-RUN mkdir -p /app/web-php/uploads /app/data /app/database \
-    && chmod -R 777 /app/web-php/uploads /app/data /app/database \
+RUN mkdir -p /app/web-php/uploads /app/data /app/database /tmp/database \
+    && chmod -R 777 /app/web-php/uploads /app/data /app/database /tmp/database \
     && sed -i 's/\r$//' /app/start.sh \
     && chmod +x /app/start.sh
 
