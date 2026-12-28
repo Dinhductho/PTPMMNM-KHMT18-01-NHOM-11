@@ -173,7 +173,7 @@ def transcribe_human_speech(
         if source_lang and source_lang not in ("auto", "mixed"):
             whisper_kwargs["language"] = source_lang
 
-        if use_batched and use_vad:
+        if use_batched:
             pipeline = get_batched_pipeline(whisper_model)
             batched_kwargs = dict(whisper_kwargs)
             batched_kwargs["batch_size"] = batch_size
@@ -197,10 +197,16 @@ def transcribe_human_speech(
 
     segments, detected_lang, total_duration = _run_pass(use_vad=True)
 
-    # Nếu nhạc nền làm bộ lọc VAD bỏ sót toàn bộ lời nói -> chạy lại chế độ không lọc VAD
-    if not segments:
+    # Nếu nhạc nền mạnh (MV ca nhạc, EDM...) làm bộ lọc VAD bỏ sót toàn bộ lời nói
+    # HOẶC cắt sớm giữa chừng (chỉ phủ < 45% thời lượng video dài >= 45s) -> chạy lại chế độ không lọc VAD
+    last_end = segments[-1].end if segments else 0.0
+    vad_dropped_too_much = (
+        not segments
+        or (total_duration >= 45.0 and last_end < total_duration * 0.45)
+    )
+    if vad_dropped_too_much:
         fallback_segments, fallback_lang, fallback_duration = _run_pass(use_vad=False)
-        if fallback_segments:
+        if len(fallback_segments) > len(segments):
             segments = fallback_segments
             if fallback_lang and fallback_lang != "auto":
                 detected_lang = fallback_lang
