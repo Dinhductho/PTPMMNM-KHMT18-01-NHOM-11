@@ -30,7 +30,7 @@ if __name__ == "__main__" and VENV_PYTHON.is_file():
 
 from deep_translator import GoogleTranslator, MyMemoryTranslator
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from faster_whisper import WhisperModel
+from faster_whisper import BatchedInferencePipeline, WhisperModel
 from pydantic import BaseModel
 
 import db as subtitle_db
@@ -158,11 +158,13 @@ def transcribe_human_speech(
     audio_path: str | Path,
     *,
     source_lang: str | None = None,
-    beam_size: int = 3,
+    beam_size: int = 1,
     on_transcribe_progress: Callable[[float], None] | None = None,
 ) -> tuple[list[SpeechSegment], str, float]:
-    """Nhận diện chuyên biệt tiếng người nói với độ nhạy cao; tự động tắt VAD nếu nhạc nền che mất lời."""
+    """Nhận diện chuyên biệt tiếng người nói với độ nhạy cao + BatchedInferencePipeline tăng tốc CPU."""
     suppress_tokens = _get_non_speech_suppress_tokens(whisper_model)
+    use_batched = isinstance(whisper_model, WhisperModel)
+    batch_size = max(1, int(os.environ.get("WHISPER_BATCH_SIZE", "8")))
 
     def _run_pass(use_vad: bool) -> tuple[list[SpeechSegment], str, float]:
         whisper_kwargs = get_sensitive_speech_whisper_kwargs(beam_size=beam_size, use_vad=use_vad)
@@ -171,7 +173,13 @@ def transcribe_human_speech(
         if source_lang and source_lang not in ("auto", "mixed"):
             whisper_kwargs["language"] = source_lang
 
-        raw_segments_iter, info = whisper_model.transcribe(str(audio_path), **whisper_kwargs)
+        if use_batched and use_vad:
+            pipeline = get_batched_pipeline(whisper_model)
+            batched_kwargs = dict(whisper_kwargs)
+            batched_kwargs["batch_size"] = batch_size
+            raw_segments_iter, info = pipeline.transcribe(str(audio_path), **batched_kwargs)
+        else:
+            raw_segments_iter, info = whisper_model.transcribe(str(audio_path), **whisper_kwargs)
         lang = str(getattr(info, "language", None) or "auto")
         duration = float(getattr(info, "duration", 0.0) or 0.0)
         collected: list[SpeechSegment] = []
@@ -393,6 +401,16 @@ def _startup_init_db() -> None:
         subtitle_db.init_db()
     except Exception as err:
         print(f"Khởi tạo SQLite thất bại: {err}", file=sys.stderr)
+    if os.environ.get("SUBTITLE_PRELOAD_WHISPER", "1") == "1":
+        threading.Thread(target=_preload_whisper_background, daemon=True).start()
+
+
+def _preload_whisper_background() -> None:
+    try:
+        m = get_model()
+        get_batched_pipeline(m)
+    except Exception as err:
+        print(f"Preload Whisper warning: {err}", file=sys.stderr)
 
 
 @app.get("/")
@@ -523,19 +541,33 @@ def get_generation_job(job_id: str):
         return {key: value for key, value in job.items() if key != "created_at"}
 
 
+_batched_pipeline: BatchedInferencePipeline | None = None
+_model_load_lock = threading.Lock()
+_google_rate_limit_until: float = 0.0
+
+
 def get_model() -> WhisperModel:
     global model
     if model is None:
-        cpu_threads, _ = get_optimal_cpu_workers()
-        model_size = os.environ.get("WHISPER_MODEL_SIZE", "small")
-        device = os.environ.get("WHISPER_DEVICE", "cpu")
-        compute_type = os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
-        kwargs: dict[str, Any] = {"device": device, "compute_type": compute_type}
-        if device == "cpu":
-            kwargs["cpu_threads"] = cpu_threads
-            kwargs["num_workers"] = 1
-        model = WhisperModel(model_size, **kwargs)
+        with _model_load_lock:
+            if model is None:
+                cpu_threads, _ = get_optimal_cpu_workers()
+                model_size = os.environ.get("WHISPER_MODEL_SIZE", "base")
+                device = os.environ.get("WHISPER_DEVICE", "cpu")
+                compute_type = os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
+                kwargs: dict[str, Any] = {"device": device, "compute_type": compute_type}
+                if device == "cpu":
+                    kwargs["cpu_threads"] = cpu_threads
+                    kwargs["num_workers"] = 1
+                model = WhisperModel(model_size, **kwargs)
     return model
+
+
+def get_batched_pipeline(whisper_model: WhisperModel) -> BatchedInferencePipeline:
+    global _batched_pipeline
+    if _batched_pipeline is None or _batched_pipeline.model is not whisper_model:
+        _batched_pipeline = BatchedInferencePipeline(model=whisper_model)
+    return _batched_pipeline
 
 
 def format_time(seconds: float) -> str:
@@ -548,18 +580,22 @@ def format_time(seconds: float) -> str:
 
 
 def _translate_single_raw(text: str, source_lang: str, google_translator: Any | None = None) -> str:
+    global _google_rate_limit_until
     sl = to_google_source_code(source_lang)
     if sl == "mixed" or not sl:
         sl = "auto"
 
-    # 1. GoogleTranslator chính (hoặc mock trong unit test)
-    try:
-        translator = google_translator if (google_translator is not None and sl == "auto") else GoogleTranslator(source=sl, target="vi")
-        out = translator.translate(text)
-        if out and out.strip():
-            return out.strip()
-    except Exception as error:
-        print(f"GoogleTranslator failed ({error}), trying fallbacks...")
+    # 1. GoogleTranslator chính (bỏ qua ngay nếu vừa bị 429 trong 5 phút để không tốn thời gian chờ)
+    if google_translator is not None or time.monotonic() >= _google_rate_limit_until:
+        try:
+            translator = google_translator if (google_translator is not None and sl == "auto") else GoogleTranslator(source=sl, target="vi")
+            out = translator.translate(text)
+            if out and out.strip():
+                return out.strip()
+        except Exception as error:
+            if "429" in str(error) or "too many" in str(error).lower():
+                _google_rate_limit_until = time.monotonic() + 300.0
+            print(f"GoogleTranslator failed ({error}), trying fallbacks...")
 
     # 2. Xoay vòng Google JSON endpoints (gtx -> dict-chrome-ex -> webapp)
     json_out = translate_via_google_json_endpoints(text, source_lang=sl)
@@ -696,8 +732,8 @@ def _generate_subtitle(
             translated_map = translate_batch_fast(
                 translate_jobs,
                 _batch_translate_fn,
-                batch_size=8,
-                max_workers=4,
+                batch_size=12,
+                max_workers=6,
                 max_batch_chars=450,
                 progress_callback=lambda fraction: report_progress(
                     70 + int(fraction * 18), "Đang dịch phụ đề sang tiếng Việt"
