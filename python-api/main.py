@@ -93,15 +93,15 @@ class SpeechSegment:
 
 
 def get_sensitive_speech_whisper_kwargs(
-    beam_size: int = 3,
+    beam_size: int = 1,
     *,
     use_vad: bool = True,
 ) -> dict[str, Any]:
-    """Cấu hình Faster-Whisper độ nhạy cao, chuyên bắt tiếng người nói kể cả khi có nhạc nền nhẹ."""
+    """Cấu hình Faster-Whisper độ nhạy cao, chuyên bắt tiếng người nói và tối ưu tốc độ trên CPU."""
     kwargs: dict[str, Any] = {
-        "beam_size": beam_size,
-        "best_of": max(2, beam_size),
-        "temperature": (0.0, 0.2, 0.4),
+        "beam_size": max(1, beam_size),
+        "best_of": 1,
+        "temperature": 0.0,
         "vad_filter": use_vad,
         "condition_on_previous_text": False,
         "no_speech_threshold": 0.92 if use_vad else 0.96,
@@ -526,14 +526,14 @@ def get_generation_job(job_id: str):
 def get_model() -> WhisperModel:
     global model
     if model is None:
-        cpu_threads, num_workers = get_optimal_cpu_workers()
-        model_size = os.environ.get("WHISPER_MODEL_SIZE", "small")
+        cpu_threads, _ = get_optimal_cpu_workers()
+        model_size = os.environ.get("WHISPER_MODEL_SIZE", "base")
         device = os.environ.get("WHISPER_DEVICE", "cpu")
         compute_type = os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
         kwargs: dict[str, Any] = {"device": device, "compute_type": compute_type}
         if device == "cpu":
             kwargs["cpu_threads"] = cpu_threads
-            kwargs["num_workers"] = num_workers
+            kwargs["num_workers"] = 1
         model = WhisperModel(model_size, **kwargs)
     return model
 
@@ -632,16 +632,18 @@ def _generate_subtitle(
             clean_wav = extract_fast_audio_wav(video_path, denoise=True, fast_mode=True)
         audio_input: Path = clean_wav if clean_wav is not None else video_path
 
-        report_progress(22, "Đang nhận diện giọng nói")
+        report_progress(18, "Đang nạp mô hình nhận diện AI")
+        whisper_model = get_model()
+        report_progress(24, "Đang nhận diện giọng nói")
 
         def _report_transcription_progress(fraction: float) -> None:
             bounded_fraction = min(1.0, max(0.0, fraction))
-            report_progress(22 + int(bounded_fraction * 42), "Đang nhận diện giọng nói")
+            report_progress(24 + int(bounded_fraction * 40), "Đang nhận diện giọng nói")
 
         audio_segments, detected_lang, duration_sec = transcribe_human_speech(
-            get_model(),
+            whisper_model,
             audio_input,
-            beam_size=3,
+            beam_size=int(os.environ.get("WHISPER_BEAM_SIZE", "1")),
             on_transcribe_progress=_report_transcription_progress,
         )
 
