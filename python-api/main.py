@@ -527,7 +527,7 @@ def get_model() -> WhisperModel:
     global model
     if model is None:
         cpu_threads, _ = get_optimal_cpu_workers()
-        model_size = os.environ.get("WHISPER_MODEL_SIZE", "base")
+        model_size = os.environ.get("WHISPER_MODEL_SIZE", "small")
         device = os.environ.get("WHISPER_DEVICE", "cpu")
         compute_type = os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
         kwargs: dict[str, Any] = {"device": device, "compute_type": compute_type}
